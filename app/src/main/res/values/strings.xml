@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ClipShift</string>
+    <string name="cd_app_logo">ClipShift studio logo</string>
+    <string name="cd_hero_banner">ClipShift studio motion artwork</string>
+    <string name="cd_video_thumbnail">Selected video thumbnail</string>
+    <string name="cd_play_video">Play video</string>
+    <string name="cd_share_video">Share exported video</string>
+    <string name="cd_save_gallery">Save video to gallery</string>
+    <string name="cd_delete_clip">Delete exported clip</string>
+    <string name="cd_back">Navigate back</string>
+</resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ClipShift</string>
+    <string name="cd_app_logo">ক্লিপশিফট স্টুডিও লোগো</string>
+    <string name="cd_hero_banner">ক্লিপশিফট স্টুডিও ব্যানার</string>
+    <string name="cd_video_thumbnail">নির্বাচিত ভিডিওর থাম্বনেইল</string>
+    <string name="cd_play_video">ভিডিও চালু করুন</string>
+    <string name="cd_share_video">এক্সপোর্ট করা ভিডিও শেয়ার করুন</string>
+    <string name="cd_save_gallery">গ্যালারিতে সংরক্ষণ করুন</string>
+    <string name="cd_delete_clip">ক্লিপ মুছে ফেলুন</string>
+    <string name="cd_back">ফিরে যান</string>
+</resources>

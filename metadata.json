@@ -1,0 +1,6 @@
+{
+  "name": "ClipShift",
+  "description": "Offline fast auto video remixer and hardware-accelerated renderer for creators.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
