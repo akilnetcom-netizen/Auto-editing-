@@ -16,8 +16,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Redo
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -36,6 +39,7 @@ import com.example.ui.strings.AppLanguage
 import com.example.ui.strings.UiStrings
 import com.example.ui.theme.ElectricMint
 import com.example.ui.theme.ElectricMintContainer
+import com.example.ui.theme.MutedSlate
 import com.example.ui.theme.StudioOutline
 import com.example.ui.theme.StudioSurfaceElevated
 
@@ -43,43 +47,48 @@ import com.example.ui.theme.StudioSurfaceElevated
 fun StudioHeader(
     strings: UiStrings,
     language: AppLanguage,
+    showUndoRedo: Boolean,
+    canUndo: Boolean,
+    canRedo: Boolean,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
     onToggleLanguage: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Image(
                 painter = painterResource(id = R.drawable.img_clipshift_icon),
                 contentDescription = stringResource(R.string.cd_app_logo),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .border(1.dp, StudioOutline, RoundedCornerShape(12.dp))
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, StudioOutline, RoundedCornerShape(10.dp))
             )
 
             Column {
                 Text(
                     text = strings.appTitle,
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(7.dp)
+                            .size(6.dp)
                             .clip(CircleShape)
                             .background(ElectricMint)
                     )
@@ -93,34 +102,64 @@ fun StudioHeader(
         }
 
         Row(
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .clip(RoundedCornerShape(14.dp))
-                .background(StudioSurfaceElevated)
-                .border(1.dp, StudioOutline, RoundedCornerShape(14.dp))
-                .clickable(onClick = onToggleLanguage)
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-                .testTag("language_toggle_button"),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Translate,
-                contentDescription = null,
-                tint = ElectricMint,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Box(
+            if (showUndoRedo) {
+                IconButton(
+                    onClick = onUndo,
+                    enabled = canUndo,
+                    modifier = Modifier.testTag("undo_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Undo,
+                        contentDescription = stringResource(R.string.cd_undo),
+                        tint = if (canUndo) ElectricMint else MutedSlate
+                    )
+                }
+                IconButton(
+                    onClick = onRedo,
+                    enabled = canRedo,
+                    modifier = Modifier.testTag("redo_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Redo,
+                        contentDescription = stringResource(R.string.cd_redo),
+                        tint = if (canRedo) ElectricMint else MutedSlate
+                    )
+                }
+            }
+
+            Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(ElectricMintContainer)
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(StudioSurfaceElevated)
+                    .border(1.dp, StudioOutline, RoundedCornerShape(12.dp))
+                    .clickable(onClick = onToggleLanguage)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .testTag("language_toggle_button"),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = language.badge,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = ElectricMint
+                Icon(
+                    imageVector = Icons.Rounded.Translate,
+                    contentDescription = null,
+                    tint = ElectricMint,
+                    modifier = Modifier.size(15.dp)
                 )
+                Spacer(modifier = Modifier.width(5.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(ElectricMintContainer)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = language.badge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ElectricMint
+                    )
+                }
             }
         }
     }

@@ -4,8 +4,20 @@ import com.example.data.model.AspectRatioOption
 import com.example.data.model.AudioTransformMode
 import com.example.data.model.AutoEditConfig
 import com.example.data.model.AutoEditPreset
+import com.example.data.model.BuiltInStickerType
+import com.example.data.model.ChromaKeyColor
+import com.example.data.model.EditorMode
+import com.example.data.model.KeyframeMotionConfig
+import com.example.data.model.KeyframeMotionPreset
+import com.example.data.model.ProjectState
 import com.example.data.model.RenderSpeedProfile
+import com.example.data.model.SpeedCurvePreset
+import com.example.data.model.StickerOverlayItem
+import com.example.data.model.TextAnimationType
+import com.example.data.model.TextOverlayItem
+import com.example.data.model.TransitionType
 import com.example.data.model.VisualStylePreset
+import com.example.data.model.WatermarkBlurConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -35,7 +47,7 @@ class ExampleUnitTest {
   fun muteVisualPresetDisablesAudio() {
     val config = AutoEditConfig.forPreset(AutoEditPreset.MUTE_VISUAL)
     assertEquals(AudioTransformMode.MUTE_AUDIO, config.audioMode)
-    assertEquals(RenderSpeedProfile.FAST_720P, config.renderProfile)
+    assertEquals(RenderSpeedProfile.BALANCED_720P, config.renderProfile)
     assertTrue(config.summaryString().contains("Muted"))
   }
 
@@ -43,7 +55,72 @@ class ExampleUnitTest {
   fun reelsPresetUsesVerticalAspectRatio() {
     val config = AutoEditConfig.forPreset(AutoEditPreset.REELS_VERTICAL)
     assertEquals(AspectRatioOption.VERTICAL_9_16, config.aspectRatio)
+    assertEquals(RenderSpeedProfile.HIGH_1080P, config.renderProfile)
     assertFalse(config.mirrorHorizontal)
     assertTrue(config.summaryString().contains("9:16"))
+  }
+
+  @Test
+  fun renderProfilesMatch480p720p1080pTargets() {
+    assertEquals(480, RenderSpeedProfile.FAST_480P.targetShortSide)
+    assertEquals(720, RenderSpeedProfile.BALANCED_720P.targetShortSide)
+    assertEquals(1080, RenderSpeedProfile.HIGH_1080P.targetShortSide)
+    assertTrue(RenderSpeedProfile.FAST_480P.videoBitrate < RenderSpeedProfile.BALANCED_720P.videoBitrate)
+    assertTrue(RenderSpeedProfile.BALANCED_720P.videoBitrate < RenderSpeedProfile.HIGH_1080P.videoBitrate)
+  }
+
+  @Test
+  fun projectStateSummaryIncludesBlurMaskAndTextLayers() {
+    val textLayer = TextOverlayItem(
+      text = "Subscribe",
+      colorInt = -1,
+      animation = TextAnimationType.POP_ZOOM,
+      startMs = 0L,
+      endMs = 4000L
+    )
+    val state = ProjectState(
+      mode = EditorMode.MANUAL,
+      watermarkBlur = WatermarkBlurConfig(enabled = true),
+      textOverlays = listOf(textLayer),
+      editConfig = AutoEditConfig.forPreset(AutoEditPreset.CARTOON_2D)
+    )
+    val summary = state.buildSummary()
+    assertTrue(summary.contains("Blur Mask"))
+    assertTrue(summary.contains("1 Text"))
+    assertTrue(summary.contains("2D Cartoon"))
+  }
+
+  @Test
+  fun chromaKeyAndTransitionEnumsContainExpectedPresets() {
+    assertEquals(1.0f, ChromaKeyColor.GREEN.g, 0.001f)
+    assertTrue(TransitionType.entries.contains(TransitionType.FADE_BLACK))
+    assertTrue(TransitionType.entries.contains(TransitionType.SLIDE_WIPE))
+  }
+
+  @Test
+  fun speedCurveAndKeyframeMotionProduceExpectedValues() {
+    val slowAvg = SpeedCurvePreset.HERO_SLOW_MO.averageSpeed(1.0f)
+    assertTrue(slowAvg in 0.7f..1.1f)
+    val pan = KeyframeMotionConfig.fromPreset(KeyframeMotionPreset.PAN_LEFT_RIGHT)
+    assertTrue(pan.startZoom > 1.0f)
+    assertTrue(pan.startPanX < 0f && pan.endPanX > 0f)
+  }
+
+  @Test
+  fun projectSummaryIncludesMotionStickersAndNoiseReduction() {
+    val sticker = StickerOverlayItem(
+      displayName = "SUBSCRIBE",
+      builtInType = BuiltInStickerType.SUBSCRIBE
+    )
+    val state = ProjectState(
+      mode = EditorMode.MANUAL,
+      keyframeMotion = KeyframeMotionConfig.fromPreset(KeyframeMotionPreset.ZOOM_IN),
+      stickerOverlays = listOf(sticker),
+      editConfig = AutoEditConfig.forPreset(AutoEditPreset.AUTO_REMIX).copy(noiseReductionEnabled = true)
+    )
+    val summary = state.buildSummary()
+    assertTrue(summary.contains("Keyframe Motion"))
+    assertTrue(summary.contains("1 Stickers"))
+    assertTrue(summary.contains("Noise Clean"))
   }
 }

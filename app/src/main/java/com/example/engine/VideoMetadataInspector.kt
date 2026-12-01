@@ -10,6 +10,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
+data class AudioFileInfo(
+    val uri: Uri,
+    val displayName: String,
+    val durationMs: Long
+)
+
 object VideoMetadataInspector {
 
     suspend fun inspectUri(context: Context, uri: Uri): SourceVideoInfo = withContext(Dispatchers.IO) {
@@ -71,12 +77,39 @@ object VideoMetadataInspector {
         SourceVideoInfo(
             uri = uri,
             displayName = displayName,
-            durationMs = durationMs,
-            width = width,
-            height = height,
+            durationMs = durationMs.coerceAtLeast(1000L),
+            width = width.coerceAtLeast(360),
+            height = height.coerceAtLeast(360),
             fileSizeBytes = fileSize,
             thumbnail = thumbnail
         )
+    }
+
+    suspend fun inspectAudioUri(context: Context, uri: Uri): AudioFileInfo = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        var displayName = "audio_track.mp3"
+        if (uri.scheme == "file" && uri.path != null) {
+            displayName = File(uri.path!!).name
+        } else {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) displayName = cursor.getString(idx) ?: displayName
+                }
+            }
+        }
+        val retriever = MediaMetadataRetriever()
+        var durationMs = 5000L
+        try {
+            retriever.setDataSource(context, uri)
+            durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 5000L
+        } catch (_: Exception) {
+            // fallback 5s
+        } finally {
+            runCatching { retriever.release() }
+        }
+        AudioFileInfo(uri = uri, displayName = displayName, durationMs = durationMs.coerceAtLeast(500L))
     }
 
     suspend fun extractThumbnail(context: Context, filePath: String): Bitmap? = withContext(Dispatchers.IO) {

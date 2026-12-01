@@ -41,10 +41,10 @@ enum class AudioTransformMode(val id: String) {
     KEEP_AUDIO("keep")
 }
 
-enum class RenderSpeedProfile(val id: String, val targetShortSide: Int, val videoBitrate: Int) {
-    FAST_720P("fast_720p", 720, 3_500_000),
-    BALANCED_1080P("balanced_1080p", 1080, 6_500_000),
-    HIGH_QUALITY("high_quality", 1080, 10_000_000)
+enum class RenderSpeedProfile(val id: String, val label: String, val targetShortSide: Int, val videoBitrate: Int) {
+    FAST_480P("480p", "480p Fast", 480, 2_000_000),
+    BALANCED_720P("720p", "720p HD", 720, 4_200_000),
+    HIGH_1080P("1080p", "1080p FHD", 1080, 8_000_000)
 }
 
 data class AutoEditConfig(
@@ -60,11 +60,16 @@ data class AutoEditConfig(
     val tiltDegrees: Float = 0f,
     val speedFactor: Float = 1.05f,
     val pitchFactor: Float = 1.04f,
+    val originalAudioVolume: Float = 1.0f,
+    val noiseReductionEnabled: Boolean = false,
+    val noiseReductionStrength: Float = 0.55f,
+    val audioDuckingEnabled: Boolean = true,
+    val audioDuckingLevel: Float = 0.28f,
     val aspectRatio: AspectRatioOption = AspectRatioOption.ORIGINAL,
     val colorGrade: ColorGradePreset = ColorGradePreset.WARM_CINEMA,
     val audioMode: AudioTransformMode = AudioTransformMode.PITCH_AND_SPEED,
     val overlayText: String = "",
-    val renderProfile: RenderSpeedProfile = RenderSpeedProfile.BALANCED_1080P
+    val renderProfile: RenderSpeedProfile = RenderSpeedProfile.BALANCED_720P
 ) {
     companion object {
         fun forPreset(preset: AutoEditPreset): AutoEditConfig = when (preset) {
@@ -80,7 +85,7 @@ data class AutoEditConfig(
                 aspectRatio = AspectRatioOption.ORIGINAL,
                 colorGrade = ColorGradePreset.WARM_CINEMA,
                 audioMode = AudioTransformMode.PITCH_AND_SPEED,
-                renderProfile = RenderSpeedProfile.BALANCED_1080P
+                renderProfile = RenderSpeedProfile.BALANCED_720P
             )
             AutoEditPreset.CARTOON_2D -> AutoEditConfig(
                 preset = AutoEditPreset.CARTOON_2D,
@@ -96,7 +101,7 @@ data class AutoEditConfig(
                 aspectRatio = AspectRatioOption.ORIGINAL,
                 colorGrade = ColorGradePreset.VIVID_POP,
                 audioMode = AudioTransformMode.PITCH_AND_SPEED,
-                renderProfile = RenderSpeedProfile.BALANCED_1080P
+                renderProfile = RenderSpeedProfile.BALANCED_720P
             )
             AutoEditPreset.REELS_VERTICAL -> AutoEditConfig(
                 preset = AutoEditPreset.REELS_VERTICAL,
@@ -109,7 +114,7 @@ data class AutoEditConfig(
                 aspectRatio = AspectRatioOption.VERTICAL_9_16,
                 colorGrade = ColorGradePreset.VIVID_POP,
                 audioMode = AudioTransformMode.PITCH_AND_SPEED,
-                renderProfile = RenderSpeedProfile.BALANCED_1080P
+                renderProfile = RenderSpeedProfile.HIGH_1080P
             )
             AutoEditPreset.FAST_TURBO -> AutoEditConfig(
                 preset = AutoEditPreset.FAST_TURBO,
@@ -122,7 +127,7 @@ data class AutoEditConfig(
                 aspectRatio = AspectRatioOption.ORIGINAL,
                 colorGrade = ColorGradePreset.CRISP_HIGH,
                 audioMode = AudioTransformMode.PITCH_AND_SPEED,
-                renderProfile = RenderSpeedProfile.FAST_720P
+                renderProfile = RenderSpeedProfile.FAST_480P
             )
             AutoEditPreset.MUTE_VISUAL -> AutoEditConfig(
                 preset = AutoEditPreset.MUTE_VISUAL,
@@ -136,10 +141,16 @@ data class AutoEditConfig(
                 aspectRatio = AspectRatioOption.ORIGINAL,
                 colorGrade = ColorGradePreset.COOL_STUDIO,
                 audioMode = AudioTransformMode.MUTE_AUDIO,
-                renderProfile = RenderSpeedProfile.FAST_720P
+                renderProfile = RenderSpeedProfile.BALANCED_720P
             )
             AutoEditPreset.CUSTOM -> AutoEditConfig(
-                preset = AutoEditPreset.CUSTOM
+                preset = AutoEditPreset.CUSTOM,
+                zoomScale = 1.0f,
+                mirrorHorizontal = false,
+                speedFactor = 1.0f,
+                pitchFactor = 1.0f,
+                colorGrade = ColorGradePreset.NATURAL,
+                audioMode = AudioTransformMode.KEEP_AUDIO
             )
         }
     }
@@ -169,8 +180,12 @@ data class AutoEditConfig(
             }
             AudioTransformMode.KEEP_AUDIO -> Unit
         }
+        if (noiseReductionEnabled && audioMode != AudioTransformMode.MUTE_AUDIO) {
+            parts.add("Noise Clean")
+        }
+        parts.add(renderProfile.id)
         if (overlayText.isNotBlank()) parts.add("Badge")
-        return if (parts.isEmpty()) "Clean Re-encode" else parts.joinToString(" • ")
+        return parts.joinToString(" • ")
     }
 }
 

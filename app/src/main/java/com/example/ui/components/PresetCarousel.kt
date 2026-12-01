@@ -19,12 +19,12 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.CropPortrait
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -104,7 +104,7 @@ fun PresetCarousel(
             preset = AutoEditPreset.MUTE_VISUAL,
             title = strings.presetMuteVisualTitle,
             subtitle = strings.presetMuteVisualDesc,
-            icon = Icons.Rounded.VolumeOff,
+            icon = Icons.AutoMirrored.Rounded.VolumeOff,
             accent = WarmCoral,
             accentBg = WarmCoralContainer
         ),

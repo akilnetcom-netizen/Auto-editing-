@@ -9,4 +9,12 @@
     <string name="cd_save_gallery">Save video to gallery</string>
     <string name="cd_delete_clip">Delete exported clip</string>
     <string name="cd_back">Navigate back</string>
+    <string name="cd_undo">Undo last edit</string>
+    <string name="cd_redo">Redo edit</string>
+    <string name="notif_channel_render">Background Video Rendering</string>
+    <string name="notif_render_title">Rendering Video</string>
+    <string name="notif_render_preparing">Preparing hardware encoder…</string>
+    <string name="notif_render_done">Render complete</string>
+    <string name="notif_render_failed">Render failed</string>
+    <string name="notif_action_cancel">Cancel</string>
 </resources>

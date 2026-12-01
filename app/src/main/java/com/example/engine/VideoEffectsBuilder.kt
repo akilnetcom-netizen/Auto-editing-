@@ -1,13 +1,16 @@
 package com.example.engine
 
+import android.content.Context
 import android.graphics.Color
 import android.graphics.Matrix
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Effect
+import androidx.media3.common.OverlaySettings
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.audio.SpeedProvider
@@ -21,20 +24,40 @@ import androidx.media3.effect.RgbAdjustment
 import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.effect.StaticOverlaySettings
 import androidx.media3.effect.TextOverlay
+import androidx.media3.effect.TextureOverlay
 import androidx.media3.transformer.Effects
 import com.example.data.model.AspectRatioOption
 import com.example.data.model.AudioTransformMode
 import com.example.data.model.AutoEditConfig
 import com.example.data.model.ColorGradePreset
+import com.example.data.model.KeyframeMotionConfig
+import com.example.data.model.KeyframeMotionPreset
+import com.example.data.model.StickerOverlayItem
+import com.example.data.model.TextAnimationType
+import com.example.data.model.TextOverlayItem
 import com.example.data.model.VisualStylePreset
+import com.example.data.model.WatermarkBlurConfig
 import kotlin.math.abs
 import kotlin.math.sin
 
 @OptIn(UnstableApi::class)
 object VideoEffectsBuilder {
 
-    fun buildPreviewVideoEffects(config: AutoEditConfig): List<Effect> {
+    fun buildGlobalVideoEffects(
+        config: AutoEditConfig,
+        watermarkBlur: WatermarkBlurConfig = WatermarkBlurConfig(),
+        textOverlays: List<TextOverlayItem> = emptyList(),
+        stickerOverlays: List<StickerOverlayItem> = emptyList(),
+        keyframeMotion: KeyframeMotionConfig = KeyframeMotionConfig(),
+        totalDurationMs: Long = 0L,
+        context: Context? = null,
+        includeResolutionCap: Boolean = false
+    ): List<Effect> {
         val videoEffects = mutableListOf<Effect>()
+
+        if (includeResolutionCap && config.aspectRatio == AspectRatioOption.ORIGINAL) {
+            videoEffects.add(Presentation.createForShortSide(config.renderProfile.targetShortSide))
+        }
 
         // Aspect Ratio Reframe
         config.aspectRatio.ratio?.let { ratio ->
@@ -58,7 +81,26 @@ object VideoEffectsBuilder {
             )
         }
 
-        // Dynamic Micro-Zoom Motion Pulse (gentle Ken Burns wave)
+        // Keyframe Motion (Smooth Pan / Zoom Tracking)
+        if (keyframeMotion.preset != KeyframeMotionPreset.NONE && totalDurationMs > 0L) {
+            val durUs = (totalDurationMs * 1000.0).coerceAtLeast(1_000_000.0)
+            videoEffects.add(
+                MatrixTransformation { presentationTimeUs ->
+                    val linear = (presentationTimeUs / durUs).toFloat().coerceIn(0f, 1f)
+                    val ease = linear * linear * (3f - 2f * linear)
+                    val zoom = keyframeMotion.startZoom + (keyframeMotion.endZoom - keyframeMotion.startZoom) * ease
+                    val panX = keyframeMotion.startPanX + (keyframeMotion.endPanX - keyframeMotion.startPanX) * ease
+                    val panY = keyframeMotion.startPanY + (keyframeMotion.endPanY - keyframeMotion.startPanY) * ease
+                    val maxShift = (zoom - 1f).coerceAtLeast(0f)
+                    Matrix().apply {
+                        postScale(zoom, zoom)
+                        postTranslate(panX * maxShift, panY * maxShift)
+                    }
+                }
+            )
+        }
+
+        // Dynamic Micro-Zoom Motion Pulse
         if (config.dynamicZoomPulse) {
             videoEffects.add(
                 MatrixTransformation { presentationTimeUs ->
@@ -71,7 +113,7 @@ object VideoEffectsBuilder {
             )
         }
 
-        // Color Grading (skipped/softened if Comic Ink, applied cleanly otherwise)
+        // Color Grading
         when (config.colorGrade) {
             ColorGradePreset.NATURAL -> Unit
             ColorGradePreset.WARM_CINEMA -> {
@@ -105,52 +147,106 @@ object VideoEffectsBuilder {
             }
         }
 
-        // GPU 2D Cartoon / Anime Cel / Comic Ink + Vignette Shader
-        if (config.visualStyle != VisualStylePreset.NONE || config.vignetteStrength > 0.01f) {
+        // GPU 2D Cartoon / Anime Cel / Comic Ink + Region Watermark Blur + Vignette
+        if (config.visualStyle != VisualStylePreset.NONE ||
+            config.vignetteStrength > 0.01f ||
+            watermarkBlur.enabled
+        ) {
             videoEffects.add(
                 StylizedGlEffect(
                     style = config.visualStyle,
                     edgeStrength = config.edgeStrength,
-                    vignetteStrength = config.vignetteStrength
+                    vignetteStrength = config.vignetteStrength,
+                    watermarkBlur = watermarkBlur
                 )
             )
         }
 
-        // Optional Creator Badge Text Overlay
+        // Sticker / PNG Overlays & Text Overlays
+        val overlays = mutableListOf<TextureOverlay>()
+        if (context != null && stickerOverlays.isNotEmpty()) {
+            stickerOverlays.forEach { sticker ->
+                StickerBitmapHelper.buildTimedBitmapOverlay(context, sticker)?.let { bmpOverlay ->
+                    overlays.add(bmpOverlay)
+                }
+            }
+        }
         if (config.overlayText.isNotBlank()) {
             val cleanText = config.overlayText.trim().take(28)
             val spannable = SpannableString("  $cleanText  ").apply {
-                setSpan(
-                    ForegroundColorSpan(Color.WHITE),
-                    0,
-                    length,
-                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-                )
+                setSpan(ForegroundColorSpan(Color.WHITE), 0, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
-            val overlaySettings = StaticOverlaySettings.Builder()
+            val settings = StaticOverlaySettings.Builder()
                 .setBackgroundFrameAnchor(0f, -0.82f)
                 .setOverlayFrameAnchor(0f, -0.82f)
                 .setAlphaScale(0.88f)
                 .build()
-            val textOverlay = TextOverlay.createStaticTextOverlay(spannable, overlaySettings)
-            videoEffects.add(OverlayEffect(listOf(textOverlay)))
+            overlays.add(TextOverlay.createStaticTextOverlay(spannable, settings))
+        }
+
+        textOverlays.forEach { item ->
+            if (item.text.isNotBlank()) {
+                overlays.add(buildAnimatedTextOverlay(item))
+            }
+        }
+
+        if (overlays.isNotEmpty()) {
+            videoEffects.add(OverlayEffect(overlays))
         }
 
         return videoEffects
     }
 
+    private fun buildAnimatedTextOverlay(item: TextOverlayItem): TextOverlay {
+        val spannable = SpannableString(" ${item.text.trim()} ").apply {
+            setSpan(ForegroundColorSpan(item.colorInt), 0, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(RelativeSizeSpan(item.fontSizeScale.coerceIn(0.6f, 2.2f)), 0, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        return object : TextOverlay() {
+            override fun getText(presentationTimeUs: Long): SpannableString = spannable
+
+            override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+                val timeMs = presentationTimeUs / 1000L
+                if (timeMs < item.startMs || timeMs > item.endMs) {
+                    return StaticOverlaySettings.Builder()
+                        .setAlphaScale(0f)
+                        .build()
+                }
+                val localProgress = ((timeMs - item.startMs).toFloat() / 450f).coerceIn(0f, 1f)
+                var alpha = 1f
+                var scale = 1f
+                var yOffset = item.anchorY
+                when (item.animation) {
+                    TextAnimationType.STATIC -> Unit
+                    TextAnimationType.FADE_IN -> {
+                        alpha = localProgress
+                    }
+                    TextAnimationType.POP_ZOOM -> {
+                        scale = 0.55f + 0.45f * localProgress
+                        alpha = localProgress
+                    }
+                    TextAnimationType.SLIDE_UP -> {
+                        yOffset = item.anchorY - (1f - localProgress) * 0.16f
+                        alpha = localProgress
+                    }
+                }
+                return StaticOverlaySettings.Builder()
+                    .setBackgroundFrameAnchor(item.anchorX, yOffset)
+                    .setOverlayFrameAnchor(0f, 0f)
+                    .setScale(scale, scale)
+                    .setAlphaScale(alpha)
+                    .build()
+            }
+        }
+    }
+
+    fun buildPreviewVideoEffects(config: AutoEditConfig): List<Effect> =
+        buildGlobalVideoEffects(config = config)
+
     fun buildExportEffects(config: AutoEditConfig): Effects {
-        val videoEffects = mutableListOf<Effect>()
+        val videoEffects = buildGlobalVideoEffects(config = config, includeResolutionCap = true).toMutableList()
         val audioProcessors = mutableListOf<AudioProcessor>()
 
-        // Resolution cap for fast hardware encoding
-        if (config.aspectRatio == AspectRatioOption.ORIGINAL) {
-            videoEffects.add(Presentation.createForShortSide(config.renderProfile.targetShortSide))
-        }
-
-        videoEffects.addAll(buildPreviewVideoEffects(config))
-
-        // Synchronized Speed Change (Video + Audio)
         val hasSpeedChange = abs(config.speedFactor - 1f) >= 0.01f
         if (hasSpeedChange) {
             val speedProvider = object : SpeedProvider {
@@ -164,7 +260,6 @@ object VideoEffectsBuilder {
             videoEffects.add(speedPair.second)
         }
 
-        // Independent Audio Pitch Shift via SonicAudioProcessor
         if (config.audioMode == AudioTransformMode.PITCH_AND_SPEED && abs(config.pitchFactor - 1f) >= 0.005f) {
             val sonic = SonicAudioProcessor().apply {
                 setPitch(config.pitchFactor)

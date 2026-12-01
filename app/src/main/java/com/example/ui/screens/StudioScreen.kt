@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -33,6 +34,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,14 +56,28 @@ import com.example.R
 import com.example.data.local.RenderedClipEntity
 import com.example.data.model.AutoEditConfig
 import com.example.data.model.AutoEditPreset
+import com.example.data.model.BuiltInStickerType
+import com.example.data.model.EditorMode
+import com.example.data.model.KeyframeMotionConfig
+import com.example.data.model.KeyframeMotionPreset
+import com.example.data.model.OverlayVideoConfig
+import com.example.data.model.ProjectState
+import com.example.data.model.RenderSpeedProfile
 import com.example.data.model.RenderState
-import com.example.data.model.SourceVideoInfo
+import com.example.data.model.SpeedCurvePreset
+import com.example.data.model.StickerOverlayItem
+import com.example.data.model.TextAnimationType
+import com.example.data.model.TransitionType
+import com.example.data.model.WatermarkBlurConfig
+import com.example.engine.VoiceRecordingState
+import com.example.ui.components.CompositionPreviewPlayer
 import com.example.ui.components.FineTunePanel
+import com.example.ui.components.ManualToolDeck
+import com.example.ui.components.ManualToolTab
 import com.example.ui.components.PresetCarousel
 import com.example.ui.components.RenderStatusCard
-import com.example.ui.components.VideoPreviewPlayer
+import com.example.ui.components.TimelineEditorPanel
 import com.example.ui.components.formatDuration
-import com.example.ui.components.formatFileSize
 import com.example.ui.strings.UiStrings
 import com.example.ui.theme.ElectricMint
 import com.example.ui.theme.ElectricMintContainer
@@ -71,15 +91,50 @@ import com.example.ui.theme.WarmCoral
 @Composable
 fun StudioScreen(
     strings: UiStrings,
-    sourceVideo: SourceVideoInfo?,
+    project: ProjectState,
+    playheadMs: Long,
     isInspecting: Boolean,
-    editConfig: AutoEditConfig,
     previewWithEffects: Boolean,
     renderState: RenderState,
-    onPickVideo: () -> Unit,
+    voiceState: VoiceRecordingState,
+    onSetEditorMode: (EditorMode) -> Unit,
+    onPickNewProjectVideos: () -> Unit,
+    onAddMoreVideos: () -> Unit,
+    onPickOverlayVideo: () -> Unit,
+    onPickAudioForTrack: (Int) -> Unit,
+    onStartVoiceRecord: () -> Unit,
+    onStopVoiceRecord: () -> Unit,
     onSelectPreset: (AutoEditPreset) -> Unit,
     onUpdateConfig: ((AutoEditConfig) -> AutoEditConfig) -> Unit,
     onTogglePreviewEffects: (Boolean) -> Unit,
+    onUpdatePlayhead: (Long) -> Unit,
+    onSelectVideoClip: (String) -> Unit,
+    onSplitClip: () -> Unit,
+    onTrimClip: (Long, Long) -> Unit,
+    onSetClipSpeed: (Float) -> Unit,
+    onSetClipSpeedCurve: (SpeedCurvePreset) -> Unit,
+    onSetTransition: (String, TransitionType) -> Unit,
+    onDeleteVideoClip: () -> Unit,
+    onSelectAudioClip: (String) -> Unit,
+    onDragAudioClip: (String, Long, Boolean) -> Unit,
+    onToggleAudioTrack: (String) -> Unit,
+    onToggleAudioNoiseClean: (String) -> Unit,
+    onUpdateAudioVolume: (Float) -> Unit,
+    onDeleteAudioClip: (String) -> Unit,
+    onSelectKeyframePreset: (KeyframeMotionPreset) -> Unit,
+    onUpdateKeyframeMotion: ((KeyframeMotionConfig) -> KeyframeMotionConfig) -> Unit,
+    onAddTextOverlay: (String, TextAnimationType, Int) -> Unit,
+    onDeleteTextOverlay: (String) -> Unit,
+    onPickCustomPngSticker: () -> Unit,
+    onAddBuiltInSticker: (BuiltInStickerType) -> Unit,
+    onSelectSticker: (String) -> Unit,
+    onUpdateSelectedSticker: ((StickerOverlayItem) -> StickerOverlayItem) -> Unit,
+    onDragSelectedSticker: (Float, Float) -> Unit,
+    onDeleteSticker: (String) -> Unit,
+    onUpdateBlur: ((WatermarkBlurConfig) -> WatermarkBlurConfig) -> Unit,
+    onUpdateOverlayVideo: ((OverlayVideoConfig) -> OverlayVideoConfig) -> Unit,
+    onRemoveOverlayVideo: () -> Unit,
+    onSetExportResolution: (RenderSpeedProfile) -> Unit,
     onStartRender: () -> Unit,
     onCancelRender: () -> Unit,
     onPlayClip: (RenderedClipEntity) -> Unit,
@@ -90,6 +145,8 @@ fun StudioScreen(
 ) {
     val scrollState = rememberScrollState()
     val isBusy = renderState is RenderState.Preparing || renderState is RenderState.Rendering
+    var activeManualTab by rememberSaveable { mutableStateOf(ManualToolTab.CUT_TRANS) }
+    var seekSignalMs by remember { mutableStateOf<Long?>(null) }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -97,43 +154,86 @@ fun StudioScreen(
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 720.dp)
+                .widthIn(max = 760.dp)
                 .fillMaxSize()
                 .verticalScroll(scrollState)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Dual Mode Switcher: Auto Edit vs Manual Pro
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(StudioSurfaceElevated)
+                    .border(1.dp, StudioOutline, RoundedCornerShape(14.dp))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ModeTogglePill(
+                    icon = Icons.Rounded.AutoAwesome,
+                    label = strings.modeAuto,
+                    selected = project.mode == EditorMode.AUTO,
+                    onClick = { onSetEditorMode(EditorMode.AUTO) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("mode_auto_pill")
+                )
+                ModeTogglePill(
+                    icon = Icons.Rounded.Tune,
+                    label = strings.modeManual,
+                    selected = project.mode == EditorMode.MANUAL,
+                    onClick = { onSetEditorMode(EditorMode.MANUAL) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("mode_manual_pill")
+                )
+            }
+
             if (isInspecting) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(220.dp)
-                        .padding(horizontal = 20.dp)
-                        .clip(RoundedCornerShape(24.dp))
+                        .height(210.dp)
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(22.dp))
                         .background(StudioSurfaceElevated),
                     contentAlignment = Alignment.Center
                 ) {
                     CircularProgressIndicator(color = ElectricMint)
                 }
-            } else if (sourceVideo == null) {
+            } else if (project.videoClips.isEmpty()) {
                 EmptyStudioHeroCard(
                     strings = strings,
-                    onPickVideo = onPickVideo
+                    onPickVideo = onPickNewProjectVideos
                 )
                 WorkflowStepsStrip(strings = strings)
+                PresetCarousel(
+                    strings = strings,
+                    selectedPreset = project.editConfig.preset,
+                    onSelectPreset = onSelectPreset
+                )
             } else {
-                // Active Video Preview + Metadata
+                // Live Composition Preview Player
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    VideoPreviewPlayer(
-                        videoUri = sourceVideo.uri,
-                        editConfig = editConfig,
+                    CompositionPreviewPlayer(
+                        project = project,
                         applyEffects = previewWithEffects,
-                        durationMs = sourceVideo.durationMs,
+                        seekSignalMs = seekSignalMs,
+                        onSeekConsumed = { seekSignalMs = null },
+                        onPositionChanged = onUpdatePlayhead,
+                        showBlurGuide = project.mode == EditorMode.MANUAL &&
+                            activeManualTab == ManualToolTab.BLUR_CHROMA,
+                        onUpdateBlurBox = onUpdateBlur,
+                        showStickerGuide = project.mode == EditorMode.MANUAL &&
+                            activeManualTab == ManualToolTab.STICKER_PNG,
+                        onDragSelectedSticker = onDragSelectedSticker,
                         aspectRatio = 16f / 9f
                     )
 
@@ -163,7 +263,7 @@ fun StudioScreen(
                         }
 
                         OutlinedButton(
-                            onClick = onPickVideo,
+                            onClick = onPickNewProjectVideos,
                             enabled = !isBusy,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.testTag("change_video_button")
@@ -174,54 +274,107 @@ fun StudioScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.changeVideoButton, style = MaterialTheme.typography.labelLarge)
+                            Text(strings.changeVideoButton, style = MaterialTheme.typography.labelMedium)
                         }
                     }
 
-                    // Metadata info bar
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(StudioSurfaceElevated)
-                            .border(1.dp, StudioOutline, RoundedCornerShape(14.dp))
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = sourceVideo.displayName,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "${sourceVideo.width}×${sourceVideo.height} • ${formatDuration(sourceVideo.durationMs)} • ${formatFileSize(sourceVideo.fileSizeBytes)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ElectricMint
-                        )
+                    val primary = project.primaryClip
+                    if (primary != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(StudioSurfaceElevated)
+                                .border(1.dp, StudioOutline, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = primary.displayName,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "${primary.width}×${primary.height} • ${formatDuration(project.totalVideoDurationMs)} • ${project.editConfig.renderProfile.id}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ElectricMint
+                            )
+                        }
                     }
                 }
-            }
 
-            // Presets Carousel (always visible so users can inspect or pick)
-            PresetCarousel(
-                strings = strings,
-                selectedPreset = editConfig.preset,
-                onSelectPreset = onSelectPreset
-            )
+                if (project.mode == EditorMode.AUTO) {
+                    PresetCarousel(
+                        strings = strings,
+                        selectedPreset = project.editConfig.preset,
+                        onSelectPreset = onSelectPreset
+                    )
+                    FineTunePanel(
+                        strings = strings,
+                        config = project.editConfig,
+                        sourceDurationMs = project.totalVideoDurationMs,
+                        onUpdateConfig = onUpdateConfig
+                    )
+                } else {
+                    TimelineEditorPanel(
+                        strings = strings,
+                        project = project,
+                        playheadMs = playheadMs,
+                        onScrubPlayhead = { ms ->
+                            onUpdatePlayhead(ms)
+                            seekSignalMs = ms
+                        },
+                        onSelectVideoClip = onSelectVideoClip,
+                        onCycleTransition = onSetTransition,
+                        onAddVideoClip = onAddMoreVideos,
+                        onSelectAudioClip = onSelectAudioClip,
+                        onDragAudioClip = onDragAudioClip,
+                        onToggleAudioTrack = onToggleAudioTrack,
+                        onPickAudioTrack = onPickAudioForTrack,
+                        onPickOverlayVideo = onPickOverlayVideo
+                    )
 
-            // Fine-tune panel when video is selected
-            if (sourceVideo != null) {
-                FineTunePanel(
-                    strings = strings,
-                    config = editConfig,
-                    sourceDurationMs = sourceVideo.durationMs,
-                    onUpdateConfig = onUpdateConfig
-                )
+                    ManualToolDeck(
+                        strings = strings,
+                        project = project,
+                        voiceState = voiceState,
+                        activeTab = activeManualTab,
+                        onSelectTab = { activeManualTab = it },
+                        onSplitClip = onSplitClip,
+                        onTrimClip = onTrimClip,
+                        onSetClipSpeed = onSetClipSpeed,
+                        onSetClipSpeedCurve = onSetClipSpeedCurve,
+                        onSetTransition = onSetTransition,
+                        onDeleteVideoClip = onDeleteVideoClip,
+                        onPickAudioTrack = onPickAudioForTrack,
+                        onStartVoiceRecord = onStartVoiceRecord,
+                        onStopVoiceRecord = onStopVoiceRecord,
+                        onUpdateAudioVolume = onUpdateAudioVolume,
+                        onToggleAudioTrack = onToggleAudioTrack,
+                        onToggleAudioNoiseClean = onToggleAudioNoiseClean,
+                        onDeleteAudioClip = onDeleteAudioClip,
+                        onUpdateConfig = onUpdateConfig,
+                        onSelectKeyframePreset = onSelectKeyframePreset,
+                        onUpdateKeyframeMotion = onUpdateKeyframeMotion,
+                        onAddTextOverlay = onAddTextOverlay,
+                        onDeleteTextOverlay = onDeleteTextOverlay,
+                        onPickCustomPngSticker = onPickCustomPngSticker,
+                        onAddBuiltInSticker = onAddBuiltInSticker,
+                        onSelectSticker = onSelectSticker,
+                        onUpdateSelectedSticker = onUpdateSelectedSticker,
+                        onDeleteSticker = onDeleteSticker,
+                        onUpdateBlur = onUpdateBlur,
+                        onPickOverlayVideo = onPickOverlayVideo,
+                        onUpdateOverlayVideo = onUpdateOverlayVideo,
+                        onRemoveOverlayVideo = onRemoveOverlayVideo,
+                        onSetExportResolution = onSetExportResolution
+                    )
+                }
 
                 RenderStatusCard(
                     strings = strings,
@@ -244,8 +397,8 @@ fun StudioScreen(
                         shape = RoundedCornerShape(18.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp)
-                            .height(58.dp)
+                            .padding(horizontal = 16.dp)
+                            .height(56.dp)
                             .testTag("start_render_button")
                     ) {
                         Icon(
@@ -255,13 +408,49 @@ fun StudioScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = strings.startAutoRender,
+                            text = if (project.mode == EditorMode.AUTO) {
+                                strings.startAutoRender
+                            } else {
+                                strings.startManualRender
+                            },
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                         )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ModeTogglePill(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) ElectricMintContainer else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(vertical = 9.dp, horizontal = 10.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (selected) ElectricMint else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(17.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) ElectricMint else MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -273,7 +462,7 @@ private fun EmptyStudioHeroCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp)
+            .padding(horizontal = 16.dp)
             .clip(RoundedCornerShape(24.dp))
             .border(1.dp, StudioOutline, RoundedCornerShape(24.dp))
     ) {
@@ -281,8 +470,7 @@ private fun EmptyStudioHeroCard(
             painter = painterResource(id = R.drawable.img_studio_hero_banner),
             contentDescription = stringResource(R.string.cd_hero_banner),
             contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .matchParentSize()
+            modifier = Modifier.matchParentSize()
         )
         Box(
             modifier = Modifier
@@ -301,12 +489,12 @@ private fun EmptyStudioHeroCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(46.dp)
+                    .size(44.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(ElectricMintContainer)
                     .border(1.dp, ElectricMint.copy(alpha = 0.5f), RoundedCornerShape(14.dp)),
@@ -316,13 +504,13 @@ private fun EmptyStudioHeroCard(
                     imageVector = Icons.Rounded.MovieCreation,
                     contentDescription = null,
                     tint = ElectricMint,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
 
             Text(
                 text = strings.heroTitle,
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onBackground
             )
 
@@ -341,7 +529,7 @@ private fun EmptyStudioHeroCard(
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
+                    .height(54.dp)
                     .testTag("select_video_button")
             ) {
                 Icon(
@@ -364,7 +552,7 @@ private fun WorkflowStepsStrip(strings: UiStrings) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         StepChip(
@@ -400,11 +588,11 @@ private fun StepChip(
             .clip(RoundedCornerShape(16.dp))
             .background(StudioSurfaceElevated)
             .border(1.dp, StudioOutline, RoundedCornerShape(16.dp))
-            .padding(vertical = 12.dp, horizontal = 8.dp),
+            .padding(vertical = 10.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
@@ -426,7 +614,7 @@ private fun PreviewModePill(
             .clip(RoundedCornerShape(9.dp))
             .background(if (selected) ElectricMintContainer else StudioSurfaceHighlight.copy(alpha = 0f))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
         Text(
             text = label,

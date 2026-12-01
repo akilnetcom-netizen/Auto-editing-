@@ -1,5 +1,8 @@
 package com.example
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -38,10 +41,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -86,13 +93,17 @@ class MainActivity : ComponentActivity() {
 fun ClipShiftApp(
     viewModel: ClipShiftViewModel = viewModel()
 ) {
+    val context = LocalContext.current
     val language by viewModel.language.collectAsStateWithLifecycle()
     val strings = remember(language) { stringsFor(language) }
-    val sourceVideo by viewModel.sourceVideo.collectAsStateWithLifecycle()
+    val projectState by viewModel.projectState.collectAsStateWithLifecycle()
+    val canUndo by viewModel.canUndo.collectAsStateWithLifecycle()
+    val canRedo by viewModel.canRedo.collectAsStateWithLifecycle()
     val isInspecting by viewModel.isInspectingVideo.collectAsStateWithLifecycle()
-    val editConfig by viewModel.editConfig.collectAsStateWithLifecycle()
+    val playheadMs by viewModel.playheadPositionMs.collectAsStateWithLifecycle()
     val previewWithEffects by viewModel.previewWithEffects.collectAsStateWithLifecycle()
     val renderState by viewModel.renderState.collectAsStateWithLifecycle()
+    val voiceState by viewModel.voiceRecordingState.collectAsStateWithLifecycle()
     val renderedClips by viewModel.renderedClips.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
 
@@ -105,18 +116,90 @@ fun ClipShiftApp(
         }
     }
 
-    val videoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            viewModel.onVideoPicked(uri)
+    val newProjectVideoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(10)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.onVideosPicked(uris, replaceProject = true)
         }
     }
 
-    val launchPicker = {
-        videoPickerLauncher.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-        )
+    val appendVideoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(10)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.onVideosPicked(uris, replaceProject = false)
+        }
+    }
+
+    val overlayVideoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.onOverlayVideoPicked(uri)
+        }
+    }
+
+    val stickerPngPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.onCustomPngStickerPicked(uri)
+        }
+    }
+
+    var pendingAudioTrackIndex by remember { mutableIntStateOf(0) }
+    val audioPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.onAudioPicked(uri, pendingAudioTrackIndex)
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.startVoiceRecording()
+        } else {
+            viewModel.showMessage(strings.micPermissionDenied)
+        }
+    }
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        // Start background foreground service regardless; notification shows if permission granted
+        viewModel.startBackgroundRender()
+    }
+
+    val requestVoiceRecord = {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            viewModel.startVoiceRecording()
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    val launchBackgroundRender = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                viewModel.startBackgroundRender()
+            } else {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        } else {
+            viewModel.startBackgroundRender()
+        }
     }
 
     val navController = rememberNavController()
@@ -274,6 +357,11 @@ fun ClipShiftApp(
                         StudioHeader(
                             strings = strings,
                             language = language,
+                            showUndoRedo = currentRoute == NavRoutes.STUDIO && projectState.videoClips.isNotEmpty(),
+                            canUndo = canUndo,
+                            canRedo = canRedo,
+                            onUndo = viewModel::undo,
+                            onRedo = viewModel::redo,
                             onToggleLanguage = viewModel::toggleLanguage
                         )
                     }
@@ -286,16 +374,70 @@ fun ClipShiftApp(
                         composable(NavRoutes.STUDIO) {
                             StudioScreen(
                                 strings = strings,
-                                sourceVideo = sourceVideo,
+                                project = projectState,
+                                playheadMs = playheadMs,
                                 isInspecting = isInspecting,
-                                editConfig = editConfig,
                                 previewWithEffects = previewWithEffects,
                                 renderState = renderState,
-                                onPickVideo = launchPicker,
+                                voiceState = voiceState,
+                                onSetEditorMode = viewModel::setEditorMode,
+                                onPickNewProjectVideos = {
+                                    newProjectVideoPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                    )
+                                },
+                                onAddMoreVideos = {
+                                    appendVideoPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                    )
+                                },
+                                onPickOverlayVideo = {
+                                    overlayVideoPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                    )
+                                },
+                                onPickAudioForTrack = { trackIdx ->
+                                    pendingAudioTrackIndex = trackIdx
+                                    audioPicker.launch(arrayOf("audio/*"))
+                                },
+                                onStartVoiceRecord = requestVoiceRecord,
+                                onStopVoiceRecord = { viewModel.stopAndAddVoiceRecording(targetTrack = 1) },
                                 onSelectPreset = viewModel::selectPreset,
                                 onUpdateConfig = viewModel::updateConfig,
                                 onTogglePreviewEffects = viewModel::setPreviewWithEffects,
-                                onStartRender = viewModel::startAutoRender,
+                                onUpdatePlayhead = viewModel::updatePlayhead,
+                                onSelectVideoClip = viewModel::selectVideoClip,
+                                onSplitClip = viewModel::splitClipAtPlayhead,
+                                onTrimClip = viewModel::trimSelectedVideoClip,
+                                onSetClipSpeed = viewModel::setSelectedVideoSpeed,
+                                onSetClipSpeedCurve = viewModel::setSelectedVideoSpeedCurve,
+                                onSetTransition = viewModel::setClipTransition,
+                                onDeleteVideoClip = viewModel::deleteSelectedVideoClip,
+                                onSelectAudioClip = viewModel::selectAudioClip,
+                                onDragAudioClip = viewModel::moveAudioClipTimelineOffset,
+                                onToggleAudioTrack = viewModel::toggleAudioClipTrack,
+                                onToggleAudioNoiseClean = viewModel::toggleAudioNoiseReduction,
+                                onUpdateAudioVolume = viewModel::updateSelectedAudioVolume,
+                                onDeleteAudioClip = viewModel::deleteAudioClip,
+                                onSelectKeyframePreset = viewModel::selectKeyframeMotionPreset,
+                                onUpdateKeyframeMotion = viewModel::updateKeyframeMotion,
+                                onAddTextOverlay = viewModel::addTextOverlay,
+                                onDeleteTextOverlay = viewModel::deleteTextOverlay,
+                                onPickCustomPngSticker = {
+                                    stickerPngPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                onAddBuiltInSticker = viewModel::addBuiltInSticker,
+                                onSelectSticker = viewModel::selectSticker,
+                                onUpdateSelectedSticker = viewModel::updateSelectedSticker,
+                                onDragSelectedSticker = viewModel::dragSelectedSticker,
+                                onDeleteSticker = viewModel::deleteSticker,
+                                onUpdateBlur = viewModel::updateWatermarkBlur,
+                                onUpdateOverlayVideo = viewModel::updateOverlayVideo,
+                                onRemoveOverlayVideo = viewModel::removeOverlayVideo,
+                                onSetExportResolution = viewModel::setExportResolution,
+                                onStartRender = launchBackgroundRender,
                                 onCancelRender = viewModel::cancelRender,
                                 onPlayClip = { clip ->
                                     if (clip.id > 0L) {

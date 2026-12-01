@@ -9,4 +9,12 @@
     <string name="cd_save_gallery">গ্যালারিতে সংরক্ষণ করুন</string>
     <string name="cd_delete_clip">ক্লিপ মুছে ফেলুন</string>
     <string name="cd_back">ফিরে যান</string>
+    <string name="cd_undo">আনডু করুন</string>
+    <string name="cd_redo">রিডু করুন</string>
+    <string name="notif_channel_render">ব্যাকগ্রাউন্ড ভিডিও রেন্ডারিং</string>
+    <string name="notif_render_title">ভিডিও রেন্ডার হচ্ছে</string>
+    <string name="notif_render_preparing">হার্ডওয়্যার এনকোডার প্রস্তুত হচ্ছে…</string>
+    <string name="notif_render_done">রেন্ডার সম্পন্ন হয়েছে</string>
+    <string name="notif_render_failed">রেন্ডার ব্যর্থ হয়েছে</string>
+    <string name="notif_action_cancel">বাতিল</string>
 </resources>

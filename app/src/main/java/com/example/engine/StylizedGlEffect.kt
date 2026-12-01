@@ -12,16 +12,20 @@ import androidx.media3.effect.BaseGlShaderProgram
 import androidx.media3.effect.GlEffect
 import androidx.media3.effect.GlShaderProgram
 import com.example.data.model.VisualStylePreset
+import com.example.data.model.WatermarkBlurConfig
 
 @OptIn(UnstableApi::class)
 class StylizedGlEffect(
     private val style: VisualStylePreset,
     private val edgeStrength: Float,
-    private val vignetteStrength: Float
+    private val vignetteStrength: Float,
+    private val watermarkBlur: WatermarkBlurConfig = WatermarkBlurConfig()
 ) : GlEffect {
 
     override fun isNoOp(inputWidth: Int, inputHeight: Int): Boolean {
-        return style == VisualStylePreset.NONE && vignetteStrength <= 0.01f
+        return style == VisualStylePreset.NONE &&
+            vignetteStrength <= 0.01f &&
+            !watermarkBlur.enabled
     }
 
     @Throws(VideoFrameProcessingException::class)
@@ -30,7 +34,8 @@ class StylizedGlEffect(
             useHdr = useHdr,
             style = style,
             edgeStrength = edgeStrength,
-            vignetteStrength = vignetteStrength
+            vignetteStrength = vignetteStrength,
+            watermarkBlur = watermarkBlur
         )
     }
 }
@@ -40,7 +45,8 @@ private class StylizedShaderProgram(
     useHdr: Boolean,
     private val style: VisualStylePreset,
     private val edgeStrength: Float,
-    private val vignetteStrength: Float
+    private val vignetteStrength: Float,
+    private val watermarkBlur: WatermarkBlurConfig
 ) : BaseGlShaderProgram(useHdr, /* texturePoolCapacity= */ 1) {
 
     private var glProgram: GlProgram? = null
@@ -86,6 +92,18 @@ private class StylizedShaderProgram(
             program.setFloatUniform("uStyleMode", modeValue)
             program.setFloatUniform("uEdgeStrength", edgeStrength.coerceIn(0f, 1.5f))
             program.setFloatUniform("uVignette", vignetteStrength.coerceIn(0f, 1f))
+            program.setFloatUniform("uBlurEnabled", if (watermarkBlur.enabled) 1f else 0f)
+            // Note: OpenGL texture V=0 is bottom, UI Y=0 is top -> flip Y via (1.0 - centerY)
+            program.setFloatsUniform(
+                "uBlurRect",
+                floatArrayOf(
+                    watermarkBlur.centerX.coerceIn(0f, 1f),
+                    (1.0f - watermarkBlur.centerY).coerceIn(0f, 1f),
+                    (watermarkBlur.boxWidth * 0.5f).coerceIn(0.02f, 0.45f),
+                    (watermarkBlur.boxHeight * 0.5f).coerceIn(0.02f, 0.45f)
+                )
+            )
+            program.setFloatUniform("uBlurRadius", watermarkBlur.blurRadius.coerceIn(0.1f, 1.5f))
             program.bindAttributesAndUniforms()
 
             GLES20.glClearColor(0f, 0f, 0f, 1f)
@@ -124,6 +142,9 @@ private class StylizedShaderProgram(
             uniform float uStyleMode;
             uniform float uEdgeStrength;
             uniform float uVignette;
+            uniform float uBlurEnabled;
+            uniform vec4 uBlurRect;
+            uniform float uBlurRadius;
             varying vec2 vTexSamplingCoord;
 
             float luma(vec3 c) {
@@ -135,13 +156,27 @@ private class StylizedShaderProgram(
                 return clamp(mix(vec3(g), c, sat), 0.0, 1.0);
             }
 
+            vec3 sampleRegionBlur(vec2 uv, float radiusScale) {
+                vec2 step1 = uTexelSize * (5.0 * radiusScale);
+                vec2 step2 = uTexelSize * (11.0 * radiusScale);
+                vec3 acc = texture2D(uTexSampler, uv).rgb;
+                acc += texture2D(uTexSampler, uv + vec2(step1.x, 0.0)).rgb;
+                acc += texture2D(uTexSampler, uv - vec2(step1.x, 0.0)).rgb;
+                acc += texture2D(uTexSampler, uv + vec2(0.0, step1.y)).rgb;
+                acc += texture2D(uTexSampler, uv - vec2(0.0, step1.y)).rgb;
+                acc += texture2D(uTexSampler, uv + vec2(step2.x, step2.y)).rgb;
+                acc += texture2D(uTexSampler, uv + vec2(-step2.x, step2.y)).rgb;
+                acc += texture2D(uTexSampler, uv + vec2(step2.x, -step2.y)).rgb;
+                acc += texture2D(uTexSampler, uv + vec2(-step2.x, -step2.y)).rgb;
+                return acc / 9.0;
+            }
+
             void main() {
                 vec2 uv = vTexSamplingCoord;
                 vec4 center = texture2D(uTexSampler, uv);
                 vec3 rgb = center.rgb;
 
                 if (uStyleMode > 0.5) {
-                    // 1. Edge-preserving color smoothing (5-tap weighted average)
                     vec2 dx = vec2(uTexelSize.x * 1.5, 0.0);
                     vec2 dy = vec2(0.0, uTexelSize.y * 1.5);
 
@@ -156,7 +191,6 @@ private class StylizedShaderProgram(
                     float w3 = exp(-dot(s3 - rgb, s3 - rgb) * 28.0);
                     vec3 smoothCol = (rgb + s0 * w0 + s1 * w1 + s2 * w2 + s3 * w3) / (1.0 + w0 + w1 + w2 + w3);
 
-                    // 2. 3x3 Sobel edge detection for crisp 2D cartoon ink outlines
                     vec2 t = uTexelSize * 1.25;
                     float tl = luma(texture2D(uTexSampler, uv + vec2(-t.x, -t.y)).rgb);
                     float tc = luma(texture2D(uTexSampler, uv + vec2( 0.0, -t.y)).rgb);
@@ -172,21 +206,18 @@ private class StylizedShaderProgram(
                     float edgeMag = sqrt(gx * gx + gy * gy);
 
                     if (uStyleMode < 1.5) {
-                        // Mode 1: 2D Cartoon Cel-Shading
                         vec3 cel = floor(smoothCol * 6.0 + 0.45) / 6.0;
                         cel = boostSaturation(cel, 1.32);
                         cel = mix(smoothCol, cel, 0.78);
                         float ink = smoothstep(0.16, 0.42, edgeMag * (0.7 + uEdgeStrength * 0.9));
                         rgb = mix(cel, vec3(0.05, 0.05, 0.07), ink * clamp(uEdgeStrength, 0.0, 1.0));
                     } else if (uStyleMode < 2.5) {
-                        // Mode 2: Anime Cel (brighter highlights, rich color, fine line art)
                         vec3 anime = floor(smoothCol * 8.0 + 0.5) / 8.0;
                         anime = boostSaturation(anime, 1.42);
                         anime = pow(clamp(anime * 1.06, 0.0, 1.0), vec3(0.92));
                         float lineArt = smoothstep(0.22, 0.50, edgeMag * (0.6 + uEdgeStrength * 0.85));
                         rgb = mix(anime, vec3(0.08, 0.07, 0.12), lineArt * 0.85 * clamp(uEdgeStrength, 0.0, 1.0));
                     } else {
-                        // Mode 3: Comic Graphic Ink
                         float lum = luma(smoothCol);
                         float tone = lum > 0.68 ? 0.95 : (lum > 0.38 ? 0.60 : 0.22);
                         vec3 graphic = mix(vec3(tone), boostSaturation(smoothCol, 0.85), 0.42);
@@ -195,7 +226,18 @@ private class StylizedShaderProgram(
                     }
                 }
 
-                // 3. Optional subtle studio vignette
+                // Region Watermark / Logo Blur Mask
+                if (uBlurEnabled > 0.5) {
+                    vec2 d = abs(uv - uBlurRect.xy);
+                    float maskX = 1.0 - smoothstep(uBlurRect.z - 0.015, uBlurRect.z + 0.015, d.x);
+                    float maskY = 1.0 - smoothstep(uBlurRect.w - 0.015, uBlurRect.w + 0.015, d.y);
+                    float mask = maskX * maskY;
+                    if (mask > 0.01) {
+                        vec3 blurred = sampleRegionBlur(uv, uBlurRadius);
+                        rgb = mix(rgb, blurred, mask);
+                    }
+                }
+
                 if (uVignette > 0.01) {
                     vec2 dist = uv - vec2(0.5);
                     float vig = smoothstep(0.78, 0.28, length(dist));

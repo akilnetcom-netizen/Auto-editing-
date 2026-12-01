@@ -378,9 +378,9 @@ fun FineTunePanel(
                     selectedItem = config.renderProfile,
                     labelFor = { profile ->
                         when (profile) {
-                            RenderSpeedProfile.FAST_720P -> strings.qualityFast
-                            RenderSpeedProfile.BALANCED_1080P -> strings.qualityBalanced
-                            RenderSpeedProfile.HIGH_QUALITY -> strings.qualityHigh
+                            RenderSpeedProfile.FAST_480P -> strings.quality480p
+                            RenderSpeedProfile.BALANCED_720P -> strings.quality720p
+                            RenderSpeedProfile.HIGH_1080P -> strings.quality1080p
                         }
                     },
                     onSelect = { profile -> onUpdateConfig { it.copy(renderProfile = profile) } }

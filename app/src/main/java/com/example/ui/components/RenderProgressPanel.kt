@@ -139,6 +139,12 @@ fun RenderStatusCard(
                         .clip(RoundedCornerShape(4.dp))
                 )
 
+                Text(
+                    text = strings.backgroundRenderHint,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ElectricMint
+                )
+
                 OutlinedButton(
                     onClick = onCancelRender,
                     shape = RoundedCornerShape(14.dp),
