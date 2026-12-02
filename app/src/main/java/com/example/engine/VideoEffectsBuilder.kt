@@ -28,6 +28,7 @@ import androidx.media3.effect.TextureOverlay
 import androidx.media3.transformer.Effects
 import com.example.data.model.AspectRatioOption
 import com.example.data.model.AudioTransformMode
+import com.example.data.model.AutoBgRemoveMode
 import com.example.data.model.AutoEditConfig
 import com.example.data.model.ColorGradePreset
 import com.example.data.model.KeyframeMotionConfig
@@ -51,13 +52,10 @@ object VideoEffectsBuilder {
         keyframeMotion: KeyframeMotionConfig = KeyframeMotionConfig(),
         totalDurationMs: Long = 0L,
         context: Context? = null,
-        includeResolutionCap: Boolean = false
+        includeResolutionCap: Boolean = false,
+        forPreview: Boolean = false
     ): List<Effect> {
         val videoEffects = mutableListOf<Effect>()
-
-        if (includeResolutionCap && config.aspectRatio == AspectRatioOption.ORIGINAL) {
-            videoEffects.add(Presentation.createForShortSide(config.renderProfile.targetShortSide))
-        }
 
         // Aspect Ratio Reframe
         config.aspectRatio.ratio?.let { ratio ->
@@ -69,10 +67,20 @@ object VideoEffectsBuilder {
             )
         }
 
-        // Scale (Zoom), Horizontal Mirror & Micro-Tilt
-        val scaleX = if (config.mirrorHorizontal) -config.zoomScale else config.zoomScale
-        val scaleY = config.zoomScale
-        if (config.mirrorHorizontal || abs(config.zoomScale - 1f) > 0.005f || abs(config.tiltDegrees) > 0.05f) {
+        if (includeResolutionCap) {
+            videoEffects.add(Presentation.createForShortSide(config.renderProfile.targetShortSide))
+        }
+
+        // Auto Corner-Logo Crop + User Zoom + Horizontal Mirror & Micro-Tilt
+        val cornerCropZoom = if (config.autoCornerCrop) {
+            (1f / (1f - 1.75f * config.cornerCropPercent.coerceIn(0.05f, 0.24f))).coerceIn(1.08f, 1.72f)
+        } else {
+            1f
+        }
+        val effectiveZoom = (config.zoomScale * cornerCropZoom).coerceIn(0.8f, 2.5f)
+        val scaleX = if (config.mirrorHorizontal) -effectiveZoom else effectiveZoom
+        val scaleY = effectiveZoom
+        if (config.mirrorHorizontal || abs(effectiveZoom - 1f) > 0.005f || abs(config.tiltDegrees) > 0.05f) {
             videoEffects.add(
                 ScaleAndRotateTransformation.Builder()
                     .setScale(scaleX, scaleY)
@@ -145,6 +153,16 @@ object VideoEffectsBuilder {
                 videoEffects.add(Contrast(0.20f))
                 videoEffects.add(HslAdjustment.Builder().adjustSaturation(6f).build())
             }
+        }
+
+        // Offline ML Kit Auto Background Remove (Studio Blur / Dark Studio / Green Screen)
+        if (config.autoBgRemoveMode != AutoBgRemoveMode.NONE) {
+            videoEffects.add(
+                AutoBgRemoveGlEffect(
+                    mode = config.autoBgRemoveMode,
+                    forPreview = forPreview
+                )
+            )
         }
 
         // GPU 2D Cartoon / Anime Cel / Comic Ink + Region Watermark Blur + Vignette
@@ -248,21 +266,13 @@ object VideoEffectsBuilder {
         val audioProcessors = mutableListOf<AudioProcessor>()
 
         val hasSpeedChange = abs(config.speedFactor - 1f) >= 0.01f
-        if (hasSpeedChange) {
-            val speedProvider = object : SpeedProvider {
-                override fun getSpeed(presentationTimeUs: Long): Float = config.speedFactor
-                override fun getNextSpeedChangeTimeUs(presentationTimeUs: Long): Long = C.TIME_UNSET
-            }
-            val speedPair = Effects.createExperimentalSpeedChangingEffect(speedProvider)
-            if (config.audioMode != AudioTransformMode.MUTE_AUDIO) {
-                audioProcessors.add(speedPair.first)
-            }
-            videoEffects.add(speedPair.second)
+        if (hasSpeedChange && config.audioMode != AudioTransformMode.MUTE_AUDIO) {
+            audioProcessors.add(SonicAudioProcessor().apply { setSpeed(config.speedFactor.coerceIn(0.25f, 4.0f)) })
         }
 
         if (config.audioMode == AudioTransformMode.PITCH_AND_SPEED && abs(config.pitchFactor - 1f) >= 0.005f) {
             val sonic = SonicAudioProcessor().apply {
-                setPitch(config.pitchFactor)
+                setPitch(config.pitchFactor.coerceIn(0.5f, 2.0f))
             }
             audioProcessors.add(sonic)
         }

@@ -10,9 +10,12 @@ import com.example.data.local.RenderedClipEntity
 import com.example.data.model.AutoEditConfig
 import com.example.data.model.AutoEditPreset
 import com.example.data.model.BuiltInStickerType
+import com.example.data.model.DefaultLogoConfig
 import com.example.data.model.EditorMode
 import com.example.data.model.KeyframeMotionConfig
 import com.example.data.model.KeyframeMotionPreset
+import com.example.data.model.LogoCornerPreset
+import com.example.data.model.OverlayMotionPreset
 import com.example.data.model.OverlayVideoConfig
 import com.example.data.model.ProjectState
 import com.example.data.model.RenderSpeedProfile
@@ -25,7 +28,12 @@ import com.example.data.model.TimelineAudioClip
 import com.example.data.model.TimelineVideoClip
 import com.example.data.model.TransitionType
 import com.example.data.model.WatermarkBlurConfig
+import com.example.engine.AudioSfxGenerator
+import com.example.engine.BuiltInSfxType
 import com.example.engine.MediaStoreExporter
+import com.example.engine.OnlinePackRepository
+import com.example.engine.OnlineSfxAsset
+import com.example.engine.OnlineStickerAsset
 import com.example.engine.RenderProgressBus
 import com.example.engine.VideoMetadataInspector
 import com.example.engine.VideoRenderService
@@ -43,6 +51,13 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
 
+sealed interface OnlineAssetUiState<out T> {
+    data object Idle : OnlineAssetUiState<Nothing>
+    data object Loading : OnlineAssetUiState<Nothing>
+    data class Success<T>(val items: List<T>) : OnlineAssetUiState<T>
+    data class Error(val message: String) : OnlineAssetUiState<Nothing>
+}
+
 class ClipShiftViewModel(application: Application) : AndroidViewModel(application) {
 
     private val appContext = application.applicationContext
@@ -54,6 +69,12 @@ class ClipShiftViewModel(application: Application) : AndroidViewModel(applicatio
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = AppLanguage.BENGALI
+    )
+
+    val defaultLogoConfig: StateFlow<DefaultLogoConfig> = prefsRepo.defaultLogoFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = DefaultLogoConfig()
     )
 
     val renderedClips: StateFlow<List<RenderedClipEntity>> = clipDao.observeAll().stateIn(
@@ -86,6 +107,15 @@ class ClipShiftViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _previewWithEffects = MutableStateFlow(true)
     val previewWithEffects: StateFlow<Boolean> = _previewWithEffects.asStateFlow()
+
+    private val _onlineStickersState = MutableStateFlow<OnlineAssetUiState<OnlineStickerAsset>>(OnlineAssetUiState.Idle)
+    val onlineStickersState: StateFlow<OnlineAssetUiState<OnlineStickerAsset>> = _onlineStickersState.asStateFlow()
+
+    private val _onlineSfxState = MutableStateFlow<OnlineAssetUiState<OnlineSfxAsset>>(OnlineAssetUiState.Idle)
+    val onlineSfxState: StateFlow<OnlineAssetUiState<OnlineSfxAsset>> = _onlineSfxState.asStateFlow()
+
+    private val _downloadingAssetId = MutableStateFlow<String?>(null)
+    val downloadingAssetId: StateFlow<String?> = _downloadingAssetId.asStateFlow()
 
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
@@ -145,8 +175,8 @@ class ClipShiftViewModel(application: Application) : AndroidViewModel(applicatio
             if (replaceProject) {
                 RenderProgressBus.reset()
             }
-            val newClips = uris.map { uri ->
-                val info = VideoMetadataInspector.inspectUri(appContext, uri)
+            val infos = uris.map { VideoMetadataInspector.inspectUri(appContext, it) }
+            val newClips = infos.map { info ->
                 TimelineVideoClip(
                     uri = info.uri,
                     displayName = info.displayName,
@@ -154,30 +184,90 @@ class ClipShiftViewModel(application: Application) : AndroidViewModel(applicatio
                     trimStartMs = 0L,
                     trimEndMs = info.durationMs,
                     width = info.width,
-                    height = info.height
+                    height = info.height,
+                    hasAudio = info.hasAudio,
+                    hasCornerLogoDetected = info.hasCornerLogoDetected
                 )
             }
+
+            val logoDetected = infos.any { it.hasCornerLogoDetected }
+            val suggestedMargin = infos.maxOfOrNull { it.suggestedCornerCropPercent } ?: 0.14f
+            val savedLogo = defaultLogoConfig.value
+            val hasSavedLogo = savedLogo.autoApply && savedLogo.logoPath != null && File(savedLogo.logoPath).exists()
+
             if (replaceProject) {
                 _undoStack.value = emptyList()
                 _redoStack.value = emptyList()
                 _playheadPositionMs.value = 0L
+                val totalDurMs = newClips.sumOf { it.effectiveDurationMs }.coerceAtLeast(1000L)
+                val baseConfig = _projectState.value.editConfig
+                val updatedConfig = if (logoDetected) {
+                    baseConfig.copy(
+                        autoCornerCrop = true,
+                        cornerCropPercent = suggestedMargin.coerceAtLeast(baseConfig.cornerCropPercent)
+                    )
+                } else {
+                    baseConfig
+                }
+                val initialStickers = if (hasSavedLogo) {
+                    listOf(buildDefaultLogoSticker(savedLogo, totalDurMs))
+                } else {
+                    emptyList()
+                }
                 _projectState.value = ProjectState(
                     mode = _projectState.value.mode,
                     videoClips = newClips,
                     selectedVideoClipId = newClips.firstOrNull()?.id,
-                    editConfig = _projectState.value.editConfig
+                    stickerOverlays = initialStickers,
+                    selectedStickerId = initialStickers.firstOrNull()?.id,
+                    editConfig = updatedConfig
                 )
+                if (logoDetected) {
+                    _snackbarMessage.value = stringsFor(language.value).autoCornerLogoDetectedToast
+                }
             } else {
                 commitProjectChange { state ->
-                    val updated = state.videoClips + newClips
+                    val updatedClips = state.videoClips + newClips
+                    val newTotalDurMs = updatedClips.sumOf { it.effectiveDurationMs }.coerceAtLeast(1000L)
+                    val updatedConfig = if (logoDetected && !state.editConfig.autoCornerCrop) {
+                        state.editConfig.copy(
+                            autoCornerCrop = true,
+                            cornerCropPercent = suggestedMargin
+                        )
+                    } else {
+                        state.editConfig
+                    }
+                    val updatedStickers = state.stickerOverlays.map { s ->
+                        if (s.isDefaultLogo) s.copy(endMs = newTotalDurMs) else s
+                    }
                     state.copy(
-                        videoClips = updated,
-                        selectedVideoClipId = newClips.firstOrNull()?.id ?: state.selectedVideoClipId
+                        videoClips = updatedClips,
+                        selectedVideoClipId = newClips.firstOrNull()?.id ?: state.selectedVideoClipId,
+                        stickerOverlays = updatedStickers,
+                        editConfig = updatedConfig
                     )
+                }
+                if (logoDetected) {
+                    _snackbarMessage.value = stringsFor(language.value).autoCornerLogoDetectedToast
                 }
             }
             _isInspectingVideo.value = false
         }
+    }
+
+    private fun buildDefaultLogoSticker(logo: DefaultLogoConfig, totalDurMs: Long): StickerOverlayItem {
+        return StickerOverlayItem(
+            displayName = "Channel Logo",
+            localFilePath = logo.logoPath,
+            scale = logo.scale,
+            anchorX = logo.anchorX,
+            anchorY = logo.anchorY,
+            opacity = logo.opacity,
+            startMs = 0L,
+            endMs = totalDurMs.coerceAtLeast(1000L),
+            motionPreset = logo.motionPreset,
+            isDefaultLogo = true
+        )
     }
 
     fun selectVideoClip(clipId: String) {
@@ -190,9 +280,13 @@ class ClipShiftViewModel(application: Application) : AndroidViewModel(applicatio
             state.copy(
                 videoClips = state.videoClips.map { clip ->
                     if (clip.id == selectedId) {
+                        val maxStart = (clip.sourceDurationMs - 300L).coerceAtLeast(0L)
+                        val safeStart = trimStartMs.coerceIn(0L, maxStart)
+                        val maxEnd = clip.sourceDurationMs.coerceAtLeast(safeStart + 300L)
+                        val safeEnd = trimEndMs.coerceIn(safeStart + 300L, maxEnd)
                         clip.copy(
-                            trimStartMs = trimStartMs.coerceIn(0L, clip.sourceDurationMs - 300L),
-                            trimEndMs = trimEndMs.coerceIn(trimStartMs + 300L, clip.sourceDurationMs)
+                            trimStartMs = safeStart,
+                            trimEndMs = safeEnd
                         )
                     } else clip
                 }
@@ -252,7 +346,6 @@ class ClipShiftViewModel(application: Application) : AndroidViewModel(applicatio
             cursor = end
         }
 
-        // Fallback: split the currently selected clip in half if playhead is right at start/end
         if (targetIndex == -1) {
             val selected = state.primaryClip ?: return
             if (selected.trimmedSourceDurationMs < 700L) return
@@ -291,7 +384,7 @@ class ClipShiftViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    // Multi-track Audio (Track 0 & Track 1, side-by-side & layered)
+    // Multi-track Audio + Offline & Online SFX
     fun onAudioPicked(uri: Uri, trackIndex: Int) {
         viewModelScope.launch {
             val info = VideoMetadataInspector.inspectAudioUri(appContext, uri)
@@ -318,8 +411,36 @@ class ClipShiftViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun addBuiltInSfx(type: BuiltInSfxType, label: String, trackIndex: Int = 0) {
+        viewModelScope.launch {
+            val wavFile = AudioSfxGenerator.getOrGenerateSfxFile(appContext, type)
+            val totalDur = _projectState.value.totalVideoDurationMs.coerceAtLeast(1000L)
+            val startAt = _playheadPositionMs.value.coerceIn(0L, (totalDur - 250L).coerceAtLeast(0L))
+            val clip = TimelineAudioClip(
+                trackIndex = trackIndex.coerceIn(0, 1),
+                uri = Uri.fromFile(wavFile),
+                displayName = "SFX: $label",
+                sourceDurationMs = type.durationMs,
+                trimStartMs = 0L,
+                trimEndMs = type.durationMs,
+                timelineStartMs = startAt,
+                volume = 1.0f
+            )
+            commitProjectChange { cur ->
+                cur.copy(
+                    audioClips = cur.audioClips + clip,
+                    selectedAudioClipId = clip.id
+                )
+            }
+            _snackbarMessage.value = "${stringsFor(language.value).assetAddedToast}: $label"
+        }
+    }
+
     fun startVoiceRecording() {
-        voiceRecorder.startRecording(viewModelScope)
+        val started = voiceRecorder.startRecording(viewModelScope)
+        if (!started) {
+            _snackbarMessage.value = stringsFor(language.value).micPermissionDenied
+        }
     }
 
     fun stopAndAddVoiceRecording(targetTrack: Int = 1) {
@@ -424,6 +545,209 @@ class ClipShiftViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    // Default Channel Logo Persistence & Actions
+    fun saveDefaultLogoFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val savedPath = prefsRepo.copyLogoToInternalStorage(uri) ?: return@launch
+            val nextLogo = defaultLogoConfig.value.copy(logoPath = savedPath, autoApply = true)
+            prefsRepo.saveDefaultLogoConfig(nextLogo)
+            if (_projectState.value.videoClips.isNotEmpty()) {
+                val totalDurMs = _projectState.value.totalVideoDurationMs.coerceAtLeast(1000L)
+                val newItem = buildDefaultLogoSticker(nextLogo, totalDurMs)
+                commitProjectChange { cur ->
+                    val filtered = cur.stickerOverlays.filterNot { it.isDefaultLogo }
+                    cur.copy(
+                        stickerOverlays = filtered + newItem,
+                        selectedStickerId = newItem.id
+                    )
+                }
+            }
+            _snackbarMessage.value = stringsFor(language.value).defaultLogoSavedToast
+        }
+    }
+
+    fun updateDefaultLogoCorner(corner: LogoCornerPreset) {
+        viewModelScope.launch {
+            val updated = defaultLogoConfig.value.copy(
+                anchorX = corner.anchorX,
+                anchorY = corner.anchorY
+            )
+            prefsRepo.saveDefaultLogoConfig(updated)
+            syncDefaultLogoStickerIfPresent(updated)
+        }
+    }
+
+    fun updateDefaultLogoSettings(
+        autoApply: Boolean? = null,
+        scale: Float? = null,
+        opacity: Float? = null,
+        motionPreset: OverlayMotionPreset? = null
+    ) {
+        viewModelScope.launch {
+            val cur = defaultLogoConfig.value
+            val updated = cur.copy(
+                autoApply = autoApply ?: cur.autoApply,
+                scale = (scale ?: cur.scale).coerceIn(0.12f, 0.55f),
+                opacity = (opacity ?: cur.opacity).coerceIn(0.25f, 1.0f),
+                motionPreset = motionPreset ?: cur.motionPreset
+            )
+            prefsRepo.saveDefaultLogoConfig(updated)
+            syncDefaultLogoStickerIfPresent(updated)
+        }
+    }
+
+    private fun syncDefaultLogoStickerIfPresent(updated: DefaultLogoConfig) {
+        if (updated.logoPath == null) return
+        val hasDefaultOnTimeline = _projectState.value.stickerOverlays.any { it.isDefaultLogo }
+        if (!hasDefaultOnTimeline) return
+        commitProjectChange(recordUndo = false) { cur ->
+            cur.copy(
+                stickerOverlays = cur.stickerOverlays.map { s ->
+                    if (s.isDefaultLogo) {
+                        s.copy(
+                            localFilePath = updated.logoPath,
+                            anchorX = updated.anchorX,
+                            anchorY = updated.anchorY,
+                            scale = updated.scale,
+                            opacity = updated.opacity,
+                            motionPreset = updated.motionPreset
+                        )
+                    } else s
+                }
+            )
+        }
+    }
+
+    fun applyDefaultLogoToTimeline() {
+        val logo = defaultLogoConfig.value
+        val path = logo.logoPath ?: return
+        if (!File(path).exists()) return
+        val totalDurMs = _projectState.value.totalVideoDurationMs.coerceAtLeast(1000L)
+        val item = buildDefaultLogoSticker(logo, totalDurMs)
+        commitProjectChange { cur ->
+            val withoutOld = cur.stickerOverlays.filterNot { it.isDefaultLogo }
+            cur.copy(
+                stickerOverlays = withoutOld + item,
+                selectedStickerId = item.id
+            )
+        }
+    }
+
+    fun clearDefaultLogo() {
+        viewModelScope.launch {
+            prefsRepo.clearDefaultLogo()
+            commitProjectChange { cur ->
+                val next = cur.stickerOverlays.filterNot { it.isDefaultLogo }
+                cur.copy(
+                    stickerOverlays = next,
+                    selectedStickerId = if (cur.selectedStickerId != null && next.none { it.id == cur.selectedStickerId }) {
+                        next.firstOrNull()?.id
+                    } else cur.selectedStickerId
+                )
+            }
+        }
+    }
+
+    // Online GIF/Sticker & SFX Pack Loader
+    fun loadOnlineStickers(category: String = "all", query: String = "") {
+        viewModelScope.launch {
+            _onlineStickersState.value = OnlineAssetUiState.Loading
+            OnlinePackRepository.fetchAnimatedStickers(category, query)
+                .onSuccess { list -> _onlineStickersState.value = OnlineAssetUiState.Success(list) }
+                .onFailure { err ->
+                    _onlineStickersState.value = OnlineAssetUiState.Error(
+                        err.localizedMessage ?: "Network unavailable"
+                    )
+                }
+        }
+    }
+
+    fun loadOnlineSfx(query: String = "whoosh") {
+        viewModelScope.launch {
+            _onlineSfxState.value = OnlineAssetUiState.Loading
+            OnlinePackRepository.searchOnlineSfx(query)
+                .onSuccess { list -> _onlineSfxState.value = OnlineAssetUiState.Success(list) }
+                .onFailure { err ->
+                    _onlineSfxState.value = OnlineAssetUiState.Error(
+                        err.localizedMessage ?: "Network unavailable"
+                    )
+                }
+        }
+    }
+
+    fun downloadAndAddOnlineSticker(asset: OnlineStickerAsset) {
+        if (_downloadingAssetId.value != null) return
+        viewModelScope.launch {
+            _downloadingAssetId.value = asset.id
+            val ext = if (asset.isGif) "gif" else "png"
+            OnlinePackRepository.downloadAssetToCache(appContext, asset.downloadUrl, "stickers", ext)
+                .onSuccess { file ->
+                    val start = _playheadPositionMs.value
+                    val total = _projectState.value.totalVideoDurationMs.coerceAtLeast(4000L)
+                    val end = (start + 6000L).coerceAtMost(total).coerceAtLeast(start + 1200L)
+                    val item = StickerOverlayItem(
+                        displayName = if (asset.isGif) "${asset.title} (GIF)" else asset.title,
+                        localFilePath = file.absolutePath,
+                        startMs = start,
+                        endMs = end,
+                        scale = 0.30f,
+                        motionPreset = if (asset.isGif) OverlayMotionPreset.NONE else OverlayMotionPreset.POP_BOUNCE
+                    )
+                    commitProjectChange { cur ->
+                        cur.copy(
+                            stickerOverlays = cur.stickerOverlays + item,
+                            selectedStickerId = item.id
+                        )
+                    }
+                    _snackbarMessage.value = "${stringsFor(language.value).assetAddedToast}: ${asset.title}"
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage ?: "Download failed"
+                }
+            _downloadingAssetId.value = null
+        }
+    }
+
+    fun downloadAndAddOnlineSfx(asset: OnlineSfxAsset, trackIndex: Int = 0) {
+        if (_downloadingAssetId.value != null) return
+        viewModelScope.launch {
+            _downloadingAssetId.value = asset.id
+            val ext = when {
+                asset.mimeType.contains("mpeg") || asset.mimeType.contains("mp3") -> "mp3"
+                asset.mimeType.contains("wav") -> "wav"
+                else -> "ogg"
+            }
+            OnlinePackRepository.downloadAssetToCache(appContext, asset.downloadUrl, "sfx", ext)
+                .onSuccess { file ->
+                    val localUri = Uri.fromFile(file)
+                    val info = VideoMetadataInspector.inspectAudioUri(appContext, localUri)
+                    val totalDur = _projectState.value.totalVideoDurationMs.coerceAtLeast(1000L)
+                    val startAt = _playheadPositionMs.value.coerceIn(0L, (totalDur - 250L).coerceAtLeast(0L))
+                    val clip = TimelineAudioClip(
+                        trackIndex = trackIndex.coerceIn(0, 1),
+                        uri = localUri,
+                        displayName = asset.title,
+                        sourceDurationMs = info.durationMs,
+                        trimStartMs = 0L,
+                        trimEndMs = info.durationMs,
+                        timelineStartMs = startAt,
+                        volume = 1.0f
+                    )
+                    commitProjectChange { cur ->
+                        cur.copy(
+                            audioClips = cur.audioClips + clip,
+                            selectedAudioClipId = clip.id
+                        )
+                    }
+                    _snackbarMessage.value = "${stringsFor(language.value).assetAddedToast}: ${asset.title}"
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage ?: "Download failed"
+                }
+            _downloadingAssetId.value = null
+        }
+    }
+
     // Custom PNG & Studio Stickers
     fun onCustomPngStickerPicked(uri: Uri) {
         val start = _playheadPositionMs.value
@@ -451,7 +775,8 @@ class ClipShiftViewModel(application: Application) : AndroidViewModel(applicatio
             displayName = type.label,
             builtInType = type,
             startMs = start,
-            endMs = end
+            endMs = end,
+            motionPreset = OverlayMotionPreset.POP_BOUNCE
         )
         commitProjectChange { cur ->
             cur.copy(
@@ -502,7 +827,7 @@ class ClipShiftViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    // Overlay Video & Chroma Key
+    // Overlay Video, Auto BG Remove & Chroma Key
     fun onOverlayVideoPicked(uri: Uri) {
         viewModelScope.launch {
             val info = VideoMetadataInspector.inspectUri(appContext, uri)
@@ -510,7 +835,8 @@ class ClipShiftViewModel(application: Application) : AndroidViewModel(applicatio
                 uri = info.uri,
                 displayName = info.displayName,
                 sourceDurationMs = info.durationMs,
-                timelineStartMs = _playheadPositionMs.value
+                timelineStartMs = _playheadPositionMs.value,
+                hasAudio = info.hasAudio
             )
             commitProjectChange { cur -> cur.copy(overlayVideo = overlay) }
         }

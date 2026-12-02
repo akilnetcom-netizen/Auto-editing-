@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -97,6 +98,7 @@ fun ClipShiftApp(
     val language by viewModel.language.collectAsStateWithLifecycle()
     val strings = remember(language) { stringsFor(language) }
     val projectState by viewModel.projectState.collectAsStateWithLifecycle()
+    val defaultLogoConfig by viewModel.defaultLogoConfig.collectAsStateWithLifecycle()
     val canUndo by viewModel.canUndo.collectAsStateWithLifecycle()
     val canRedo by viewModel.canRedo.collectAsStateWithLifecycle()
     val isInspecting by viewModel.isInspectingVideo.collectAsStateWithLifecycle()
@@ -104,6 +106,9 @@ fun ClipShiftApp(
     val previewWithEffects by viewModel.previewWithEffects.collectAsStateWithLifecycle()
     val renderState by viewModel.renderState.collectAsStateWithLifecycle()
     val voiceState by viewModel.voiceRecordingState.collectAsStateWithLifecycle()
+    val onlineStickersState by viewModel.onlineStickersState.collectAsStateWithLifecycle()
+    val onlineSfxState by viewModel.onlineSfxState.collectAsStateWithLifecycle()
+    val downloadingAssetId by viewModel.downloadingAssetId.collectAsStateWithLifecycle()
     val renderedClips by viewModel.renderedClips.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
 
@@ -148,11 +153,25 @@ fun ClipShiftApp(
         }
     }
 
+    val defaultLogoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.saveDefaultLogoFromUri(uri)
+        }
+    }
+
     var pendingAudioTrackIndex by remember { mutableIntStateOf(0) }
     val audioPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
             viewModel.onAudioPicked(uri, pendingAudioTrackIndex)
         }
     }
@@ -375,11 +394,15 @@ fun ClipShiftApp(
                             StudioScreen(
                                 strings = strings,
                                 project = projectState,
+                                defaultLogoConfig = defaultLogoConfig,
                                 playheadMs = playheadMs,
                                 isInspecting = isInspecting,
                                 previewWithEffects = previewWithEffects,
                                 renderState = renderState,
                                 voiceState = voiceState,
+                                onlineStickersState = onlineStickersState,
+                                onlineSfxState = onlineSfxState,
+                                downloadingAssetId = downloadingAssetId,
                                 onSetEditorMode = viewModel::setEditorMode,
                                 onPickNewProjectVideos = {
                                     newProjectVideoPicker.launch(
@@ -400,6 +423,26 @@ fun ClipShiftApp(
                                     pendingAudioTrackIndex = trackIdx
                                     audioPicker.launch(arrayOf("audio/*"))
                                 },
+                                onAddBuiltInSfx = { type, label ->
+                                    viewModel.addBuiltInSfx(type, label, trackIndex = 0)
+                                },
+                                onLoadOnlineStickers = viewModel::loadOnlineStickers,
+                                onLoadOnlineSfx = viewModel::loadOnlineSfx,
+                                onSelectOnlineSticker = viewModel::downloadAndAddOnlineSticker,
+                                onSelectOnlineSfx = { sfx ->
+                                    viewModel.downloadAndAddOnlineSfx(sfx, trackIndex = 0)
+                                },
+                                onPickDefaultLogo = {
+                                    defaultLogoPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                onUpdateDefaultLogoCorner = viewModel::updateDefaultLogoCorner,
+                                onUpdateDefaultLogoAutoApply = { enabled ->
+                                    viewModel.updateDefaultLogoSettings(autoApply = enabled)
+                                },
+                                onApplyDefaultLogoNow = viewModel::applyDefaultLogoToTimeline,
+                                onClearDefaultLogo = viewModel::clearDefaultLogo,
                                 onStartVoiceRecord = requestVoiceRecord,
                                 onStopVoiceRecord = { viewModel.stopAndAddVoiceRecording(targetTrack = 1) },
                                 onSelectPreset = viewModel::selectPreset,

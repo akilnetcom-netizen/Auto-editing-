@@ -57,9 +57,11 @@ import com.example.data.local.RenderedClipEntity
 import com.example.data.model.AutoEditConfig
 import com.example.data.model.AutoEditPreset
 import com.example.data.model.BuiltInStickerType
+import com.example.data.model.DefaultLogoConfig
 import com.example.data.model.EditorMode
 import com.example.data.model.KeyframeMotionConfig
 import com.example.data.model.KeyframeMotionPreset
+import com.example.data.model.LogoCornerPreset
 import com.example.data.model.OverlayVideoConfig
 import com.example.data.model.ProjectState
 import com.example.data.model.RenderSpeedProfile
@@ -69,11 +71,17 @@ import com.example.data.model.StickerOverlayItem
 import com.example.data.model.TextAnimationType
 import com.example.data.model.TransitionType
 import com.example.data.model.WatermarkBlurConfig
+import com.example.engine.BuiltInSfxType
+import com.example.engine.OnlineSfxAsset
+import com.example.engine.OnlineStickerAsset
 import com.example.engine.VoiceRecordingState
+import com.example.ui.OnlineAssetUiState
 import com.example.ui.components.CompositionPreviewPlayer
 import com.example.ui.components.FineTunePanel
 import com.example.ui.components.ManualToolDeck
 import com.example.ui.components.ManualToolTab
+import com.example.ui.components.OnlineAssetSheet
+import com.example.ui.components.OnlinePackSheetMode
 import com.example.ui.components.PresetCarousel
 import com.example.ui.components.RenderStatusCard
 import com.example.ui.components.TimelineEditorPanel
@@ -92,16 +100,30 @@ import com.example.ui.theme.WarmCoral
 fun StudioScreen(
     strings: UiStrings,
     project: ProjectState,
+    defaultLogoConfig: DefaultLogoConfig,
     playheadMs: Long,
     isInspecting: Boolean,
     previewWithEffects: Boolean,
     renderState: RenderState,
     voiceState: VoiceRecordingState,
+    onlineStickersState: OnlineAssetUiState<OnlineStickerAsset>,
+    onlineSfxState: OnlineAssetUiState<OnlineSfxAsset>,
+    downloadingAssetId: String?,
     onSetEditorMode: (EditorMode) -> Unit,
     onPickNewProjectVideos: () -> Unit,
     onAddMoreVideos: () -> Unit,
     onPickOverlayVideo: () -> Unit,
     onPickAudioForTrack: (Int) -> Unit,
+    onAddBuiltInSfx: (BuiltInSfxType, String) -> Unit,
+    onLoadOnlineStickers: (String, String) -> Unit,
+    onLoadOnlineSfx: (String) -> Unit,
+    onSelectOnlineSticker: (OnlineStickerAsset) -> Unit,
+    onSelectOnlineSfx: (OnlineSfxAsset) -> Unit,
+    onPickDefaultLogo: () -> Unit,
+    onUpdateDefaultLogoCorner: (LogoCornerPreset) -> Unit,
+    onUpdateDefaultLogoAutoApply: (Boolean) -> Unit,
+    onApplyDefaultLogoNow: () -> Unit,
+    onClearDefaultLogo: () -> Unit,
     onStartVoiceRecord: () -> Unit,
     onStopVoiceRecord: () -> Unit,
     onSelectPreset: (AutoEditPreset) -> Unit,
@@ -147,6 +169,7 @@ fun StudioScreen(
     val isBusy = renderState is RenderState.Preparing || renderState is RenderState.Rendering
     var activeManualTab by rememberSaveable { mutableStateOf(ManualToolTab.CUT_TRANS) }
     var seekSignalMs by remember { mutableStateOf<Long?>(null) }
+    var onlinePackSheetMode by remember { mutableStateOf<OnlinePackSheetMode?>(null) }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -225,6 +248,7 @@ fun StudioScreen(
                     CompositionPreviewPlayer(
                         project = project,
                         applyEffects = previewWithEffects,
+                        isRendering = isBusy,
                         seekSignalMs = seekSignalMs,
                         onSeekConsumed = { seekSignalMs = null },
                         onPositionChanged = onUpdatePlayhead,
@@ -342,6 +366,7 @@ fun StudioScreen(
                     ManualToolDeck(
                         strings = strings,
                         project = project,
+                        defaultLogoConfig = defaultLogoConfig,
                         voiceState = voiceState,
                         activeTab = activeManualTab,
                         onSelectTab = { activeManualTab = it },
@@ -352,6 +377,8 @@ fun StudioScreen(
                         onSetTransition = onSetTransition,
                         onDeleteVideoClip = onDeleteVideoClip,
                         onPickAudioTrack = onPickAudioForTrack,
+                        onAddBuiltInSfx = onAddBuiltInSfx,
+                        onOpenOnlineSfx = { onlinePackSheetMode = OnlinePackSheetMode.ONLINE_SFX },
                         onStartVoiceRecord = onStartVoiceRecord,
                         onStopVoiceRecord = onStopVoiceRecord,
                         onUpdateAudioVolume = onUpdateAudioVolume,
@@ -364,6 +391,12 @@ fun StudioScreen(
                         onAddTextOverlay = onAddTextOverlay,
                         onDeleteTextOverlay = onDeleteTextOverlay,
                         onPickCustomPngSticker = onPickCustomPngSticker,
+                        onOpenOnlineGifs = { onlinePackSheetMode = OnlinePackSheetMode.GIF_STICKERS },
+                        onPickDefaultLogo = onPickDefaultLogo,
+                        onUpdateDefaultLogoCorner = onUpdateDefaultLogoCorner,
+                        onUpdateDefaultLogoAutoApply = onUpdateDefaultLogoAutoApply,
+                        onApplyDefaultLogoNow = onApplyDefaultLogoNow,
+                        onClearDefaultLogo = onClearDefaultLogo,
                         onAddBuiltInSticker = onAddBuiltInSticker,
                         onSelectSticker = onSelectSticker,
                         onUpdateSelectedSticker = onUpdateSelectedSticker,
@@ -418,6 +451,28 @@ fun StudioScreen(
                     }
                 }
             }
+        }
+
+        val activeSheetMode = onlinePackSheetMode
+        if (activeSheetMode != null) {
+            OnlineAssetSheet(
+                mode = activeSheetMode,
+                strings = strings,
+                stickersState = onlineStickersState,
+                sfxState = onlineSfxState,
+                downloadingAssetId = downloadingAssetId,
+                onLoadStickers = onLoadOnlineStickers,
+                onLoadSfx = onLoadOnlineSfx,
+                onSelectSticker = { asset ->
+                    onSelectOnlineSticker(asset)
+                    onlinePackSheetMode = null
+                },
+                onSelectSfx = { sfx ->
+                    onSelectOnlineSfx(sfx)
+                    onlinePackSheetMode = null
+                },
+                onDismiss = { onlinePackSheetMode = null }
+            )
         }
     }
 }

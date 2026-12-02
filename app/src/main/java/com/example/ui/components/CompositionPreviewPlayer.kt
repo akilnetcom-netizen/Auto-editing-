@@ -6,20 +6,25 @@ import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -35,19 +40,27 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.MultipleInputVideoGraph
 import androidx.media3.effect.SingleInputVideoGraph
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.transformer.Composition
 import androidx.media3.transformer.CompositionPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.example.data.model.AudioTransformMode
+import com.example.data.model.EditorMode
 import com.example.data.model.ProjectState
+import com.example.data.model.SpeedCurvePreset
 import com.example.data.model.WatermarkBlurConfig
 import com.example.engine.CompositionBuilder
+import com.example.engine.VideoEffectsBuilder
+import com.example.ui.theme.ElectricMint
 import com.example.ui.theme.WarmCoral
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.math.roundToInt
@@ -57,6 +70,7 @@ import kotlin.math.roundToInt
 fun CompositionPreviewPlayer(
     project: ProjectState,
     applyEffects: Boolean,
+    isRendering: Boolean,
     seekSignalMs: Long?,
     onSeekConsumed: () -> Unit,
     onPositionChanged: (Long) -> Unit,
@@ -68,73 +82,209 @@ fun CompositionPreviewPlayer(
     aspectRatio: Float = 16f / 9f
 ) {
     val context = LocalContext.current
-    val hasOverlayVideo = project.overlayVideo != null && applyEffects
     val latestOnPos by rememberUpdatedState(onPositionChanged)
 
-    var activePlayer by remember { mutableStateOf<Player?>(null) }
+    var previewFallbackRaw by remember(project.videoClips.map { it.uri }, applyEffects) {
+        mutableStateOf(false)
+    }
+    var pendingComposition by remember { mutableStateOf<Composition?>(null) }
+    var compRevision by remember { mutableIntStateOf(0) }
 
-    // Recreate player only when switching between ExoPlayer (original), SingleInput, or MultipleInput CompositionPlayer
-    val playerModeKey = when {
-        !applyEffects -> "raw_exo"
-        hasOverlayVideo -> "comp_multi"
-        else -> "comp_single"
+    val needsCompositionPlayer = applyEffects && !previewFallbackRaw && project.videoClips.isNotEmpty() && (
+        project.videoClips.size > 1 ||
+            project.audioClips.isNotEmpty() ||
+            project.overlayVideo != null ||
+            (project.mode == EditorMode.MANUAL && project.videoClips.any { it.speedCurve != SpeedCurvePreset.CONSTANT })
+        )
+
+    val hasOverlayVideo = project.overlayVideo != null && needsCompositionPlayer
+
+    // Free all hardware video decoders while Transformer renders in background
+    val activePlayerKey: Any = when {
+        isRendering || project.videoClips.isEmpty() -> "suspended"
+        needsCompositionPlayer && pendingComposition != null -> "comp_${hasOverlayVideo}_$compRevision"
+        needsCompositionPlayer -> "raw_waiting"
+        else -> "exo_single"
     }
 
-    val player = remember(playerModeKey) {
-        when (playerModeKey) {
-            "raw_exo" -> ExoPlayer.Builder(context).build().apply {
-                repeatMode = Player.REPEAT_MODE_ALL
-                playWhenReady = true
+    // Debounce composition builds so dragging sliders never spams CompositionPlayer / GL context
+    LaunchedEffect(project, applyEffects, isRendering, previewFallbackRaw) {
+        if (isRendering || project.videoClips.isEmpty()) {
+            pendingComposition = null
+            return@LaunchedEffect
+        }
+        if (needsCompositionPlayer) {
+            delay(320L)
+            try {
+                val built = CompositionBuilder.buildComposition(context, project, forExport = false)
+                pendingComposition = built
+                compRevision++
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                pendingComposition = null
+                previewFallbackRaw = true
             }
-            "comp_multi" -> CompositionPlayer.Builder(context)
-                .setVideoGraphFactory(MultipleInputVideoGraph.Factory())
-                .build()
-                .apply {
-                    repeatMode = Player.REPEAT_MODE_ALL
-                    playWhenReady = true
-                }
-            else -> CompositionPlayer.Builder(context)
-                .setVideoGraphFactory(SingleInputVideoGraph.Factory())
-                .build()
-                .apply {
-                    repeatMode = Player.REPEAT_MODE_ALL
-                    playWhenReady = true
-                }
-        }.also { activePlayer = it }
-    }
-
-    DisposableEffect(player) {
-        onDispose {
-            player.release()
-            if (activePlayer === player) activePlayer = null
+        } else {
+            pendingComposition = null
         }
     }
 
-    LaunchedEffect(player, project, applyEffects) {
-        if (project.videoClips.isEmpty()) return@LaunchedEffect
-        if (!applyEffects) {
-            val exo = player as? ExoPlayer ?: return@LaunchedEffect
-            exo.stop()
-            exo.setMediaItems(project.videoClips.map { MediaItem.fromUri(it.uri) })
-            exo.prepare()
-        } else {
-            val compPlayer = player as? CompositionPlayer ?: return@LaunchedEffect
-            val composition = CompositionBuilder.buildComposition(context, project, forExport = false)
-            compPlayer.setComposition(composition)
+    val player = remember(activePlayerKey) {
+        when (activePlayerKey) {
+            "suspended" -> null
+            "exo_single", "raw_waiting" -> runCatching {
+                ExoPlayer.Builder(context).build().apply {
+                    repeatMode = Player.REPEAT_MODE_ALL
+                    playWhenReady = true
+                }
+            }.getOrNull()
+            else -> runCatching {
+                val builder = CompositionPlayer.Builder(context)
+                if (hasOverlayVideo) {
+                    builder.setVideoGraphFactory(MultipleInputVideoGraph.Factory())
+                } else {
+                    builder.setVideoGraphFactory(SingleInputVideoGraph.Factory())
+                }
+                builder.build().apply {
+                    repeatMode = Player.REPEAT_MODE_ALL
+                    playWhenReady = true
+                }
+            }.getOrNull()
+        }
+    }
+
+    DisposableEffect(player) {
+        val active = player ?: return@DisposableEffect onDispose {}
+        val errorListener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                if (!previewFallbackRaw) {
+                    previewFallbackRaw = true
+                }
+            }
+        }
+        active.addListener(errorListener)
+        onDispose {
+            runCatching { active.removeListener(errorListener) }
+            runCatching { active.release() }
+        }
+    }
+
+    // Configure ExoPlayer for original preview or single-clip effect preview (debounced when effects are active)
+    LaunchedEffect(player, project, applyEffects, previewFallbackRaw, isRendering) {
+        val exo = player as? ExoPlayer ?: return@LaunchedEffect
+        if (isRendering || project.videoClips.isEmpty()) return@LaunchedEffect
+
+        if (!applyEffects || previewFallbackRaw) {
+            try {
+                exo.stop()
+                exo.setVideoEffects(emptyList())
+                exo.setMediaItems(project.videoClips.map { MediaItem.fromUri(it.uri) })
+                exo.setPlaybackSpeed(1f)
+                exo.volume = 1f
+                exo.prepare()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                // Keep UI alive even if media URI cannot be decoded
+            }
+            return@LaunchedEffect
+        }
+
+        if (!needsCompositionPlayer) {
+            delay(220L)
+            try {
+                val clip = project.videoClips.first()
+                val config = project.editConfig
+                val safeSourceDurMs = clip.sourceDurationMs.coerceAtLeast(300L)
+
+                val mediaItemBuilder = MediaItem.Builder().setUri(clip.uri)
+                if (project.mode == EditorMode.AUTO &&
+                    (config.trimStartRatio > 0.01f || config.trimEndRatio < 0.99f)
+                ) {
+                    val startMs = (safeSourceDurMs * config.trimStartRatio.coerceIn(0f, 0.95f)).toLong()
+                    val endMs = (safeSourceDurMs * config.trimEndRatio.coerceIn(0.05f, 1f)).toLong()
+                        .coerceIn((startMs + 300L).coerceAtMost(safeSourceDurMs), safeSourceDurMs)
+                    mediaItemBuilder.setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder()
+                            .setStartPositionMs(startMs)
+                            .setEndPositionMs(endMs)
+                            .build()
+                    )
+                } else if (clip.trimStartMs > 0L || clip.trimEndMs < safeSourceDurMs) {
+                    val startMs = clip.trimStartMs.coerceIn(0L, (safeSourceDurMs - 250L).coerceAtLeast(0L))
+                    val endMs = clip.trimEndMs.coerceIn((startMs + 250L).coerceAtMost(safeSourceDurMs), safeSourceDurMs)
+                    mediaItemBuilder.setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder()
+                            .setStartPositionMs(startMs)
+                            .setEndPositionMs(endMs)
+                            .build()
+                    )
+                }
+
+                val effects = VideoEffectsBuilder.buildGlobalVideoEffects(
+                    config = config,
+                    watermarkBlur = project.watermarkBlur,
+                    textOverlays = project.textOverlays,
+                    stickerOverlays = project.stickerOverlays,
+                    keyframeMotion = project.keyframeMotion,
+                    totalDurationMs = project.totalVideoDurationMs,
+                    context = context,
+                    includeResolutionCap = false,
+                    forPreview = true
+                )
+
+                val speed = if (project.mode == EditorMode.AUTO) {
+                    config.speedFactor.coerceIn(0.5f, 2.0f)
+                } else {
+                    clip.speedFactor.coerceIn(0.5f, 2.0f)
+                }
+
+                exo.stop()
+                exo.clearMediaItems()
+                exo.setVideoEffects(effects)
+                exo.setMediaItem(mediaItemBuilder.build())
+                exo.setPlaybackSpeed(speed)
+                exo.volume = if (config.audioMode == AudioTransformMode.MUTE_AUDIO) {
+                    0f
+                } else {
+                    config.originalAudioVolume.coerceIn(0f, 1f)
+                }
+                exo.prepare()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                previewFallbackRaw = true
+            }
+        }
+    }
+
+    // Prepare fresh CompositionPlayer once per debounced revision
+    LaunchedEffect(player) {
+        val compPlayer = player as? CompositionPlayer ?: return@LaunchedEffect
+        val comp = pendingComposition ?: return@LaunchedEffect
+        try {
+            compPlayer.setComposition(comp)
             compPlayer.prepare()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            previewFallbackRaw = true
         }
     }
 
     LaunchedEffect(player, seekSignalMs) {
         val target = seekSignalMs ?: return@LaunchedEffect
-        runCatching { player.seekTo(target) }
+        val active = player ?: return@LaunchedEffect
+        runCatching { active.seekTo(target) }
         onSeekConsumed()
     }
 
     LaunchedEffect(player) {
+        val active = player ?: return@LaunchedEffect
         while (isActive) {
-            if (player.isPlaying) {
-                latestOnPos(player.currentPosition.coerceAtLeast(0L))
+            if (runCatching { active.isPlaying }.getOrDefault(false)) {
+                latestOnPos(runCatching { active.currentPosition }.getOrDefault(0L).coerceAtLeast(0L))
             }
             delay(200L)
         }
@@ -150,30 +300,48 @@ fun CompositionPreviewPlayer(
         val boxWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
         val boxHeightPx = with(LocalDensity.current) { maxHeight.toPx() }
 
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    this.player = player
-                    useController = true
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                    layoutParams = FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                }
-            },
-            update = { view ->
-                if (view.player !== player) {
-                    view.player = player
-                }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+        if (isRendering) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                CircularProgressIndicator(color = ElectricMint, modifier = Modifier.size(32.dp))
+                Text(
+                    text = "Hardware encoding in progress…",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.padding(top = 10.dp)
+                )
+            }
+        } else if (player != null) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        this.player = player
+                        useController = true
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                        layoutParams = FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    }
+                },
+                update = { view ->
+                    if (view.player !== player) {
+                        view.player = player
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         // Draggable Watermark Blur Guide Box when Blur tool is enabled
         val blur = project.watermarkBlur
-        if (showBlurGuide && blur.enabled && boxWidthPx > 0f && boxHeightPx > 0f) {
+        if (!isRendering && showBlurGuide && blur.enabled && boxWidthPx > 0f && boxHeightPx > 0f) {
             val wDp = maxWidth * blur.boxWidth
             val hDp = maxHeight * blur.boxHeight
             val offsetX = (blur.centerX - blur.boxWidth / 2f) * boxWidthPx
@@ -210,7 +378,7 @@ fun CompositionPreviewPlayer(
 
         // Draggable Sticker Placement Guide Box when Sticker tab is active
         val activeSticker = project.primarySticker
-        if (showStickerGuide && activeSticker != null && boxWidthPx > 0f && boxHeightPx > 0f) {
+        if (!isRendering && showStickerGuide && activeSticker != null && boxWidthPx > 0f && boxHeightPx > 0f) {
             val guideW = maxWidth * (activeSticker.scale * 0.6f).coerceIn(0.16f, 0.45f)
             val guideH = maxHeight * (activeSticker.scale * 0.45f).coerceIn(0.14f, 0.35f)
             val centerNormX = (activeSticker.anchorX + 1f) * 0.5f
@@ -222,8 +390,8 @@ fun CompositionPreviewPlayer(
                 modifier = Modifier
                     .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
                     .size(width = guideW, height = guideH)
-                    .background(com.example.ui.theme.ElectricMint.copy(alpha = 0.20f), RoundedCornerShape(8.dp))
-                    .border(1.5.dp, com.example.ui.theme.ElectricMint, RoundedCornerShape(8.dp))
+                    .background(ElectricMint.copy(alpha = 0.20f), RoundedCornerShape(8.dp))
+                    .border(1.5.dp, ElectricMint, RoundedCornerShape(8.dp))
                     .pointerInput(activeSticker.id) {
                         detectDragGestures { change, dragAmount ->
                             change.consume()

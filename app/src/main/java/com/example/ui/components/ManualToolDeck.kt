@@ -59,12 +59,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AspectRatioOption
 import com.example.data.model.AudioTransformMode
+import com.example.data.model.AutoBgRemoveMode
 import com.example.data.model.AutoEditConfig
 import com.example.data.model.BuiltInStickerType
 import com.example.data.model.ChromaKeyColor
 import com.example.data.model.ColorGradePreset
+import com.example.data.model.DefaultLogoConfig
 import com.example.data.model.KeyframeMotionConfig
 import com.example.data.model.KeyframeMotionPreset
+import com.example.data.model.LogoCornerPreset
 import com.example.data.model.OverlayVideoConfig
 import com.example.data.model.ProjectState
 import com.example.data.model.RenderSpeedProfile
@@ -74,6 +77,7 @@ import com.example.data.model.TextAnimationType
 import com.example.data.model.TransitionType
 import com.example.data.model.VisualStylePreset
 import com.example.data.model.WatermarkBlurConfig
+import com.example.engine.BuiltInSfxType
 import com.example.engine.VoiceRecordingState
 import com.example.ui.strings.UiStrings
 import com.example.ui.theme.AmberGold
@@ -102,6 +106,7 @@ enum class ManualToolTab(val index: Int) {
 fun ManualToolDeck(
     strings: UiStrings,
     project: ProjectState,
+    defaultLogoConfig: DefaultLogoConfig,
     voiceState: VoiceRecordingState,
     activeTab: ManualToolTab,
     onSelectTab: (ManualToolTab) -> Unit,
@@ -112,6 +117,8 @@ fun ManualToolDeck(
     onSetTransition: (String, TransitionType) -> Unit,
     onDeleteVideoClip: () -> Unit,
     onPickAudioTrack: (Int) -> Unit,
+    onAddBuiltInSfx: (BuiltInSfxType, String) -> Unit,
+    onOpenOnlineSfx: () -> Unit,
     onStartVoiceRecord: () -> Unit,
     onStopVoiceRecord: () -> Unit,
     onUpdateAudioVolume: (Float) -> Unit,
@@ -124,6 +131,12 @@ fun ManualToolDeck(
     onAddTextOverlay: (String, TextAnimationType, Int) -> Unit,
     onDeleteTextOverlay: (String) -> Unit,
     onPickCustomPngSticker: () -> Unit,
+    onOpenOnlineGifs: () -> Unit,
+    onPickDefaultLogo: () -> Unit,
+    onUpdateDefaultLogoCorner: (LogoCornerPreset) -> Unit,
+    onUpdateDefaultLogoAutoApply: (Boolean) -> Unit,
+    onApplyDefaultLogoNow: () -> Unit,
+    onClearDefaultLogo: () -> Unit,
     onAddBuiltInSticker: (BuiltInStickerType) -> Unit,
     onSelectSticker: (String) -> Unit,
     onUpdateSelectedSticker: ((StickerOverlayItem) -> StickerOverlayItem) -> Unit,
@@ -226,8 +239,10 @@ fun ManualToolDeck(
                                 color = ElectricMint
                             )
                         }
+                        val startFrac = (clip.trimStartMs / dur).coerceIn(0f, 0.94f)
+                        val endFrac = (clip.trimEndMs / dur).coerceIn((startFrac + 0.05f).coerceAtMost(1f), 1f)
                         RangeSlider(
-                            value = (clip.trimStartMs / dur).coerceIn(0f, 0.95f)..(clip.trimEndMs / dur).coerceIn(0.05f, 1f),
+                            value = startFrac..endFrac,
                             onValueChange = { range ->
                                 val s = (range.start * dur).toLong()
                                 val e = (range.endInclusive * dur).toLong().coerceAtLeast(s + 300L)
@@ -342,6 +357,12 @@ fun ManualToolDeck(
                         )
                     }
 
+                    SfxAndOnlineSoundSection(
+                        strings = strings,
+                        onAddBuiltInSfx = onAddBuiltInSfx,
+                        onOpenOnlineSfx = onOpenOnlineSfx
+                    )
+
                     ManualSliderRow(
                         label = strings.origAudioVolLabel,
                         valueText = "${(project.editConfig.originalAudioVolume * 100).toInt()}%",
@@ -451,6 +472,21 @@ fun ManualToolDeck(
                         },
                         onSelect = { g -> onUpdateConfig { it.copy(colorGrade = g) } }
                     )
+
+                    ManualSwitchRow(
+                        label = strings.autoCornerCropLabel,
+                        checked = cfg.autoCornerCrop,
+                        onCheckedChange = { checked -> onUpdateConfig { it.copy(autoCornerCrop = checked) } }
+                    )
+                    if (cfg.autoCornerCrop) {
+                        ManualSliderRow(
+                            label = strings.cornerCropMarginLabel,
+                            valueText = "${(cfg.cornerCropPercent * 100).toInt()}%",
+                            value = cfg.cornerCropPercent,
+                            range = 0.06f..0.22f,
+                            onChange = { margin -> onUpdateConfig { it.copy(cornerCropPercent = margin) } }
+                        )
+                    }
 
                     ManualSwitchRow(
                         label = strings.mirrorLabel,
@@ -589,7 +625,14 @@ fun ManualToolDeck(
                     StickerToolSection(
                         strings = strings,
                         project = project,
+                        defaultLogoConfig = defaultLogoConfig,
                         onPickCustomPng = onPickCustomPngSticker,
+                        onOpenOnlineGifs = onOpenOnlineGifs,
+                        onPickDefaultLogo = onPickDefaultLogo,
+                        onUpdateDefaultLogoCorner = onUpdateDefaultLogoCorner,
+                        onUpdateDefaultLogoAutoApply = onUpdateDefaultLogoAutoApply,
+                        onApplyDefaultLogoNow = onApplyDefaultLogoNow,
+                        onClearDefaultLogo = onClearDefaultLogo,
                         onAddBuiltInSticker = onAddBuiltInSticker,
                         onSelectSticker = onSelectSticker,
                         onUpdateSelectedSticker = onUpdateSelectedSticker,
@@ -642,6 +685,31 @@ fun ManualToolDeck(
 
                     Spacer(modifier = Modifier.height(4.dp))
 
+                    // Auto Background Remove (Main Video Studio Blur / Dark Studio / Green BG)
+                    val bgModes = listOf(
+                        AutoBgRemoveMode.NONE,
+                        AutoBgRemoveMode.STUDIO_BLUR,
+                        AutoBgRemoveMode.DARK_STUDIO,
+                        AutoBgRemoveMode.GREEN_SCREEN
+                    )
+                    ManualChipRow(
+                        title = strings.autoBgRemoveLabel,
+                        items = bgModes,
+                        selected = project.editConfig.autoBgRemoveMode,
+                        labelFor = { mode ->
+                            when (mode) {
+                                AutoBgRemoveMode.NONE -> strings.bgModeNone
+                                AutoBgRemoveMode.STUDIO_BLUR -> strings.bgModeStudioBlur
+                                AutoBgRemoveMode.DARK_STUDIO -> strings.bgModeDarkStudio
+                                AutoBgRemoveMode.GREEN_SCREEN -> strings.bgModeGreenScreen
+                                AutoBgRemoveMode.TRANSPARENT_CUTOUT -> strings.bgModeNone
+                            }
+                        },
+                        onSelect = { mode -> onUpdateConfig { it.copy(autoBgRemoveMode = mode) } }
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
                     Text(
                         text = strings.overlayVideoTitle,
                         style = MaterialTheme.typography.titleSmall,
@@ -685,6 +753,11 @@ fun ManualToolDeck(
                             value = overlay.scale,
                             range = 0.2f..1.0f,
                             onChange = { s -> onUpdateOverlayVideo { it.copy(scale = s) } }
+                        )
+                        ManualSwitchRow(
+                            label = strings.overlayAutoBgLabel,
+                            checked = overlay.autoBgRemove,
+                            onCheckedChange = { enabled -> onUpdateOverlayVideo { it.copy(autoBgRemove = enabled) } }
                         )
                         ManualSwitchRow(
                             label = strings.chromaKeyLabel,

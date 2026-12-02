@@ -5,6 +5,7 @@ import android.net.Uri
 import com.example.data.local.RenderedClipEntity
 
 enum class AutoEditPreset(val id: String) {
+    NEWS_DOC("news_doc"),
     AUTO_REMIX("auto_remix"),
     CARTOON_2D("cartoon_2d"),
     REELS_VERTICAL("reels_9_16"),
@@ -18,6 +19,14 @@ enum class VisualStylePreset(val id: String) {
     CARTOON_2D("cartoon_2d"),
     ANIME_CEL("anime_cel"),
     COMIC_INK("comic_ink")
+}
+
+enum class AutoBgRemoveMode(val id: String) {
+    NONE("none"),
+    TRANSPARENT_CUTOUT("cutout"),
+    STUDIO_BLUR("studio_blur"),
+    DARK_STUDIO("dark_studio"),
+    GREEN_SCREEN("green_screen")
 }
 
 enum class AspectRatioOption(val id: String, val ratio: Float?) {
@@ -48,14 +57,17 @@ enum class RenderSpeedProfile(val id: String, val label: String, val targetShort
 }
 
 data class AutoEditConfig(
-    val preset: AutoEditPreset = AutoEditPreset.AUTO_REMIX,
+    val preset: AutoEditPreset = AutoEditPreset.NEWS_DOC,
     val visualStyle: VisualStylePreset = VisualStylePreset.NONE,
     val edgeStrength: Float = 0.75f,
     val vignetteStrength: Float = 0f,
     val dynamicZoomPulse: Boolean = false,
+    val autoCornerCrop: Boolean = false,
+    val cornerCropPercent: Float = 0.14f,
+    val autoBgRemoveMode: AutoBgRemoveMode = AutoBgRemoveMode.NONE,
     val trimStartRatio: Float = 0f,
     val trimEndRatio: Float = 1f,
-    val zoomScale: Float = 1.08f,
+    val zoomScale: Float = 1.06f,
     val mirrorHorizontal: Boolean = true,
     val tiltDegrees: Float = 0f,
     val speedFactor: Float = 1.05f,
@@ -66,13 +78,30 @@ data class AutoEditConfig(
     val audioDuckingEnabled: Boolean = true,
     val audioDuckingLevel: Float = 0.28f,
     val aspectRatio: AspectRatioOption = AspectRatioOption.ORIGINAL,
-    val colorGrade: ColorGradePreset = ColorGradePreset.WARM_CINEMA,
+    val colorGrade: ColorGradePreset = ColorGradePreset.CRISP_HIGH,
     val audioMode: AudioTransformMode = AudioTransformMode.PITCH_AND_SPEED,
     val overlayText: String = "",
     val renderProfile: RenderSpeedProfile = RenderSpeedProfile.BALANCED_720P
 ) {
     companion object {
         fun forPreset(preset: AutoEditPreset): AutoEditConfig = when (preset) {
+            AutoEditPreset.NEWS_DOC -> AutoEditConfig(
+                preset = AutoEditPreset.NEWS_DOC,
+                visualStyle = VisualStylePreset.NONE,
+                vignetteStrength = 0.18f,
+                autoCornerCrop = true,
+                cornerCropPercent = 0.14f,
+                zoomScale = 1.04f,
+                mirrorHorizontal = true,
+                tiltDegrees = 0f,
+                speedFactor = 1.05f,
+                pitchFactor = 1.04f,
+                noiseReductionEnabled = true,
+                aspectRatio = AspectRatioOption.ORIGINAL,
+                colorGrade = ColorGradePreset.CRISP_HIGH,
+                audioMode = AudioTransformMode.PITCH_AND_SPEED,
+                renderProfile = RenderSpeedProfile.BALANCED_720P
+            )
             AutoEditPreset.AUTO_REMIX -> AutoEditConfig(
                 preset = AutoEditPreset.AUTO_REMIX,
                 visualStyle = VisualStylePreset.NONE,
@@ -157,6 +186,13 @@ data class AutoEditConfig(
 
     fun summaryString(): String {
         val parts = mutableListOf<String>()
+        if (autoCornerCrop) parts.add("Logo Crop ${(cornerCropPercent * 100).toInt()}%")
+        when (autoBgRemoveMode) {
+            AutoBgRemoveMode.NONE, AutoBgRemoveMode.TRANSPARENT_CUTOUT -> Unit
+            AutoBgRemoveMode.STUDIO_BLUR -> parts.add("BG Blur")
+            AutoBgRemoveMode.DARK_STUDIO -> parts.add("Dark Studio BG")
+            AutoBgRemoveMode.GREEN_SCREEN -> parts.add("Green BG")
+        }
         when (visualStyle) {
             VisualStylePreset.NONE -> Unit
             VisualStylePreset.CARTOON_2D -> parts.add("2D Cartoon")
@@ -196,7 +232,10 @@ data class SourceVideoInfo(
     val width: Int,
     val height: Int,
     val fileSizeBytes: Long,
-    val thumbnail: Bitmap?
+    val thumbnail: Bitmap?,
+    val hasAudio: Boolean = true,
+    val hasCornerLogoDetected: Boolean = false,
+    val suggestedCornerCropPercent: Float = 0.14f
 )
 
 sealed interface RenderState {

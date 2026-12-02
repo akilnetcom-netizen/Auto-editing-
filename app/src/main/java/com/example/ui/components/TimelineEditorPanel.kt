@@ -371,8 +371,10 @@ private fun AudioLaneRow(
 
             clips.forEach { clip ->
                 val isSelected = clip.id == selectedAudioId
-                val startRatio = (clip.timelineStartMs.toFloat() / totalDurationMs.toFloat()).coerceIn(0f, 0.92f)
-                val durRatio = (clip.effectiveDurationMs.toFloat() / totalDurationMs.toFloat()).coerceIn(0.12f, 1f - startRatio)
+                val safeTotalMs = totalDurationMs.coerceAtLeast(1L)
+                val startRatio = (clip.timelineStartMs.toFloat() / safeTotalMs.toFloat()).coerceIn(0f, 0.88f)
+                val maxDurRatio = (1f - startRatio).coerceAtLeast(0.12f)
+                val durRatio = (clip.effectiveDurationMs.toFloat() / safeTotalMs.toFloat()).coerceIn(0.12f, maxDurRatio)
                 val latestStartMs by rememberUpdatedState(clip.timelineStartMs)
                 var dragAccumPx by remember(clip.id) { mutableFloatStateOf(0f) }
 

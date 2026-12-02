@@ -2,13 +2,17 @@ package com.example
 
 import com.example.data.model.AspectRatioOption
 import com.example.data.model.AudioTransformMode
+import com.example.data.model.AutoBgRemoveMode
 import com.example.data.model.AutoEditConfig
 import com.example.data.model.AutoEditPreset
 import com.example.data.model.BuiltInStickerType
 import com.example.data.model.ChromaKeyColor
+import com.example.data.model.DefaultLogoConfig
 import com.example.data.model.EditorMode
 import com.example.data.model.KeyframeMotionConfig
 import com.example.data.model.KeyframeMotionPreset
+import com.example.data.model.LogoCornerPreset
+import com.example.data.model.OverlayMotionPreset
 import com.example.data.model.ProjectState
 import com.example.data.model.RenderSpeedProfile
 import com.example.data.model.SpeedCurvePreset
@@ -122,5 +126,32 @@ class ExampleUnitTest {
     assertTrue(summary.contains("Keyframe Motion"))
     assertTrue(summary.contains("1 Stickers"))
     assertTrue(summary.contains("Noise Clean"))
+  }
+
+  @Test
+  fun newsDocPresetEnablesAutoCornerCropAndNoiseClean() {
+    val config = AutoEditConfig.forPreset(AutoEditPreset.NEWS_DOC)
+    assertTrue(config.autoCornerCrop)
+    assertTrue(config.noiseReductionEnabled)
+    assertTrue(config.cornerCropPercent >= 0.12f)
+    val summary = config.summaryString()
+    assertTrue(summary.contains("Logo Crop"))
+    assertTrue(summary.contains("Noise Clean"))
+  }
+
+  @Test
+  fun autoBgRemoveSummaryAndDefaultLogoDefaults() {
+    val cfg = AutoEditConfig.forPreset(AutoEditPreset.NEWS_DOC)
+      .copy(autoBgRemoveMode = AutoBgRemoveMode.STUDIO_BLUR)
+    assertTrue(cfg.summaryString().contains("BG Blur"))
+
+    val logo = DefaultLogoConfig()
+    assertTrue(logo.autoApply)
+    assertEquals(LogoCornerPreset.TOP_RIGHT.anchorX, logo.anchorX, 0.001f)
+    assertEquals(OverlayMotionPreset.NONE, logo.motionPreset)
+
+    val kenBurns = KeyframeMotionConfig.fromPreset(KeyframeMotionPreset.KEN_BURNS_DOC)
+    assertTrue(kenBurns.endZoom > kenBurns.startZoom)
+    assertTrue(kenBurns.startPanX < kenBurns.endPanX)
   }
 }

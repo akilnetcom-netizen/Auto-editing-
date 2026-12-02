@@ -112,8 +112,8 @@ private class TransitionShaderProgram(
             void main() {
                 vec2 uv = vTexSamplingCoord;
                 float p = clamp(uProgress, 0.0, 1.0);
-                // Ease-out cubic
-                float ease = 1.0 - pow(1.0 - p, 3.0);
+                float inv = 1.0 - p;
+                float ease = 1.0 - (inv * inv * inv);
 
                 if (uMode > 2.5 && uMode < 3.5 && p < 0.999) {
                     // Zoom Cut

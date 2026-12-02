@@ -69,18 +69,31 @@ class VideoRenderService : Service() {
             indeterminate = true,
             statusText = getString(R.string.notif_render_preparing)
         )
-        startForegroundSafely(initialNotif)
+        if (!startForegroundSafely(initialNotif)) {
+            return START_NOT_STICKY
+        }
         startTransformation(project)
         return START_NOT_STICKY
     }
 
-    private fun startForegroundSafely(notification: Notification) {
-        val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
-        } else {
-            0
+    private fun startForegroundSafely(notification: Notification): Boolean {
+        val fgsType = when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM ->
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            else -> 0
         }
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+        return try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+            true
+        } catch (t: Throwable) {
+            RenderProgressBus.updateState(
+                RenderState.Error(t.localizedMessage ?: "Unable to start render service")
+            )
+            stopSelf()
+            false
+        }
     }
 
     private fun startTransformation(project: ProjectState) {
@@ -94,89 +107,93 @@ class VideoRenderService : Service() {
         val outputFile = File(exportsDir, "$title.mp4")
         if (outputFile.exists()) outputFile.delete()
 
-        val startClockMs = SystemClock.elapsedRealtime()
-        val composition = CompositionBuilder.buildComposition(this, project, forExport = true)
-        val primaryClip = project.videoClips.first()
+        try {
+            val startClockMs = SystemClock.elapsedRealtime()
+            val composition = CompositionBuilder.buildComposition(this, project, forExport = true)
+            val primaryClip = project.videoClips.first()
 
-        val encoderFactory = DefaultEncoderFactory.Builder(this)
-            .setRequestedVideoEncoderSettings(
-                VideoEncoderSettings.Builder()
-                    .setBitrate(project.editConfig.renderProfile.videoBitrate)
-                    .build()
-            )
-            .build()
-
-        val listener = object : Transformer.Listener {
-            override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                stopProgressPolling()
-                val elapsedMs = SystemClock.elapsedRealtime() - startClockMs
-                val fileSize = if (outputFile.exists()) outputFile.length() else exportResult.fileSizeBytes
-                val outWidth = if (exportResult.width > 0) exportResult.width else primaryClip.width
-                val outHeight = if (exportResult.height > 0) exportResult.height else primaryClip.height
-                val outDuration = if (exportResult.durationMs > 0) exportResult.durationMs else project.totalVideoDurationMs
-
-                val clip = RenderedClipEntity(
-                    title = title,
-                    sourceName = primaryClip.displayName,
-                    outputPath = outputFile.absolutePath,
-                    presetName = project.editConfig.preset.id,
-                    durationMs = outDuration,
-                    fileSizeBytes = fileSize,
-                    renderTimeMs = elapsedMs,
-                    width = outWidth,
-                    height = outHeight,
-                    appliedEditsSummary = project.buildSummary(),
-                    createdAtMillis = System.currentTimeMillis()
+            val encoderFactory = DefaultEncoderFactory.Builder(this)
+                .setEnableFallback(true)
+                .setRequestedVideoEncoderSettings(
+                    VideoEncoderSettings.Builder()
+                        .setBitrate(project.editConfig.renderProfile.videoBitrate)
+                        .build()
                 )
+                .build()
 
-                serviceScope.launch {
-                    val dao = ClipShiftDatabase.getInstance(applicationContext).renderedClipDao()
-                    val insertedId = dao.insert(clip)
-                    val galleryUri = MediaStoreExporter.saveToGallery(
-                        applicationContext,
-                        outputFile,
-                        title
+            val listener = object : Transformer.Listener {
+                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                    stopProgressPolling()
+                    val elapsedMs = SystemClock.elapsedRealtime() - startClockMs
+                    val fileSize = if (outputFile.exists()) outputFile.length() else exportResult.fileSizeBytes
+                    val outWidth = if (exportResult.width > 0) exportResult.width else primaryClip.width
+                    val outHeight = if (exportResult.height > 0) exportResult.height else primaryClip.height
+                    val outDuration = if (exportResult.durationMs > 0) exportResult.durationMs else project.totalVideoDurationMs
+
+                    val clip = RenderedClipEntity(
+                        title = title,
+                        sourceName = primaryClip.displayName,
+                        outputPath = outputFile.absolutePath,
+                        presetName = project.editConfig.preset.id,
+                        durationMs = outDuration,
+                        fileSizeBytes = fileSize,
+                        renderTimeMs = elapsedMs,
+                        width = outWidth,
+                        height = outHeight,
+                        appliedEditsSummary = project.buildSummary(),
+                        createdAtMillis = System.currentTimeMillis()
                     )
-                    if (galleryUri != null) {
-                        dao.updateGalleryUri(insertedId, galleryUri)
+
+                    serviceScope.launch {
+                        val dao = ClipShiftDatabase.getInstance(applicationContext).renderedClipDao()
+                        val insertedId = dao.insert(clip)
+                        val galleryUri = MediaStoreExporter.saveToGallery(
+                            applicationContext,
+                            outputFile,
+                            title
+                        )
+                        if (galleryUri != null) {
+                            dao.updateGalleryUri(insertedId, galleryUri)
+                        }
+                        val finalClip = clip.copy(id = insertedId, galleryUri = galleryUri)
+                        RenderProgressBus.updateState(RenderState.Completed(finalClip))
+                        postFinishedNotification(getString(R.string.notif_render_done), "$title.mp4")
+                        stopForegroundAndSelf()
                     }
-                    val finalClip = clip.copy(id = insertedId, galleryUri = galleryUri)
-                    RenderProgressBus.updateState(RenderState.Completed(finalClip))
-                    postFinishedNotification(getString(R.string.notif_render_done), "$title.mp4")
+                }
+
+                override fun onError(
+                    composition: Composition,
+                    exportResult: ExportResult,
+                    exportException: ExportException
+                ) {
+                    stopProgressPolling()
+                    runCatching { if (outputFile.exists()) outputFile.delete() }
+                    val msg = exportException.localizedMessage
+                        ?: "Export error (${exportException.errorCodeName})"
+                    RenderProgressBus.updateState(RenderState.Error(msg))
+                    postFinishedNotification(getString(R.string.notif_render_failed), msg)
                     stopForegroundAndSelf()
                 }
             }
 
-            override fun onError(
-                composition: Composition,
-                exportResult: ExportResult,
-                exportException: ExportException
-            ) {
-                stopProgressPolling()
-                if (outputFile.exists()) outputFile.delete()
-                val msg = exportException.localizedMessage
-                    ?: "Export error (${exportException.errorCodeName})"
-                RenderProgressBus.updateState(RenderState.Error(msg))
-                postFinishedNotification(getString(R.string.notif_render_failed), msg)
-                stopForegroundAndSelf()
-            }
-        }
+            val transformer = Transformer.Builder(this)
+                .setVideoMimeType(MimeTypes.VIDEO_H264)
+                .setEncoderFactory(encoderFactory)
+                .addListener(listener)
+                .build()
 
-        val transformer = Transformer.Builder(this)
-            .setVideoMimeType(MimeTypes.VIDEO_H264)
-            .setEncoderFactory(encoderFactory)
-            .addListener(listener)
-            .build()
+            activeTransformer = transformer
+            RenderProgressBus.updateState(RenderState.Rendering(0, 0L))
 
-        activeTransformer = transformer
-        RenderProgressBus.updateState(RenderState.Rendering(0, 0L))
-
-        try {
             transformer.start(composition, outputFile.absolutePath)
             startProgressPolling(transformer, startClockMs)
-        } catch (e: Exception) {
+        } catch (t: Throwable) {
             stopProgressPolling()
-            RenderProgressBus.updateState(RenderState.Error(e.localizedMessage ?: "Failed to start export"))
+            runCatching { if (outputFile.exists()) outputFile.delete() }
+            val msg = t.localizedMessage ?: "Failed to start export"
+            RenderProgressBus.updateState(RenderState.Error(msg))
+            postFinishedNotification(getString(R.string.notif_render_failed), msg)
             stopForegroundAndSelf()
         }
     }
@@ -187,7 +204,8 @@ class VideoRenderService : Service() {
 
         val runnable = object : Runnable {
             override fun run() {
-                val state = transformer.getProgress(progressHolder)
+                val state = runCatching { transformer.getProgress(progressHolder) }
+                    .getOrDefault(Transformer.PROGRESS_STATE_NOT_STARTED)
                 val elapsed = SystemClock.elapsedRealtime() - startClockMs
                 val currentPct = if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
                     progressHolder.progress.coerceIn(0, 99)
@@ -196,14 +214,16 @@ class VideoRenderService : Service() {
                 }
                 if (state != Transformer.PROGRESS_STATE_NOT_STARTED) {
                     RenderProgressBus.updateState(RenderState.Rendering(currentPct, elapsed))
-                    notifManager.notify(
-                        NOTIFICATION_ID,
-                        buildProgressNotification(
-                            percent = currentPct,
-                            indeterminate = state == Transformer.PROGRESS_STATE_WAITING_FOR_AVAILABILITY,
-                            statusText = "$currentPct%"
+                    runCatching {
+                        notifManager.notify(
+                            NOTIFICATION_ID,
+                            buildProgressNotification(
+                                percent = currentPct,
+                                indeterminate = state == Transformer.PROGRESS_STATE_WAITING_FOR_AVAILABILITY,
+                                statusText = "$currentPct%"
+                            )
                         )
-                    )
+                    }
                     mainHandler.postDelayed(this, 300L)
                 }
             }
@@ -303,7 +323,7 @@ class VideoRenderService : Service() {
             .setAutoCancel(true)
             .setContentIntent(openIntent)
             .build()
-        manager.notify(NOTIFICATION_ID + 1, notif)
+        runCatching { manager.notify(NOTIFICATION_ID + 1, notif) }
     }
 
     companion object {
@@ -314,13 +334,20 @@ class VideoRenderService : Service() {
 
         fun start(context: Context, project: ProjectState) {
             RenderProgressBus.pendingProject = project
+            RenderProgressBus.updateState(RenderState.Preparing)
             val intent = Intent(context, VideoRenderService::class.java).apply {
                 action = ACTION_START
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (t: Throwable) {
+                RenderProgressBus.updateState(
+                    RenderState.Error(t.localizedMessage ?: "Unable to start render service")
+                )
             }
         }
 
@@ -328,7 +355,7 @@ class VideoRenderService : Service() {
             val intent = Intent(context, VideoRenderService::class.java).apply {
                 action = ACTION_CANCEL
             }
-            context.startService(intent)
+            runCatching { context.startService(intent) }
         }
     }
 }

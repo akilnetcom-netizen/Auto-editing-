@@ -76,7 +76,7 @@ class VoiceRecorderManager(private val context: Context) {
                 }
             }
             true
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             runCatching { mediaRecorder.release() }
             recorder = null
             outputFile = null

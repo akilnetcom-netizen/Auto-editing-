@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -30,6 +31,15 @@ import com.example.data.model.AudioTransformMode
 import com.example.data.model.AutoEditConfig
 import com.example.engine.VideoEffectsBuilder
 
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.media3.common.PlaybackException
+import kotlinx.coroutines.CancellationException
+
 @OptIn(UnstableApi::class)
 @Composable
 fun VideoPreviewPlayer(
@@ -42,6 +52,7 @@ fun VideoPreviewPlayer(
     aspectRatio: Float = 16f / 9f
 ) {
     val context = LocalContext.current
+    var playbackError by remember(videoUri) { mutableStateOf<String?>(null) }
 
     val exoPlayer = remember(videoUri) {
         ExoPlayer.Builder(context).build().apply {
@@ -51,42 +62,56 @@ fun VideoPreviewPlayer(
     }
 
     LaunchedEffect(videoUri, editConfig, applyEffects, durationMs) {
-        val effects = if (applyEffects && editConfig != null) {
-            VideoEffectsBuilder.buildPreviewVideoEffects(editConfig)
-        } else {
-            emptyList()
+        playbackError = null
+        try {
+            val effects = if (applyEffects && editConfig != null) {
+                VideoEffectsBuilder.buildPreviewVideoEffects(editConfig)
+            } else {
+                emptyList()
+            }
+            val mediaItemBuilder = MediaItem.Builder().setUri(videoUri)
+            if (applyEffects && editConfig != null && durationMs > 1000L &&
+                (editConfig.trimStartRatio > 0.01f || editConfig.trimEndRatio < 0.99f)
+            ) {
+                val startMs = (durationMs * editConfig.trimStartRatio.coerceIn(0f, 0.95f)).toLong()
+                val endMs = (durationMs * editConfig.trimEndRatio.coerceIn(0.05f, 1f)).toLong()
+                    .coerceIn((startMs + 500L).coerceAtMost(durationMs), durationMs)
+                mediaItemBuilder.setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(startMs)
+                        .setEndPositionMs(endMs)
+                        .build()
+                )
+            }
+            exoPlayer.stop()
+            exoPlayer.clearMediaItems()
+            exoPlayer.setVideoEffects(effects)
+            exoPlayer.setMediaItem(mediaItemBuilder.build())
+            if (applyEffects && editConfig != null) {
+                exoPlayer.setPlaybackSpeed(editConfig.speedFactor.coerceIn(0.5f, 2.0f))
+                exoPlayer.volume = if (editConfig.audioMode == AudioTransformMode.MUTE_AUDIO) 0f else 1f
+            } else {
+                exoPlayer.setPlaybackSpeed(1f)
+                exoPlayer.volume = 1f
+            }
+            exoPlayer.prepare()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            playbackError = t.localizedMessage ?: "Unable to preview video"
         }
-        val mediaItemBuilder = MediaItem.Builder().setUri(videoUri)
-        if (applyEffects && editConfig != null && durationMs > 1000L &&
-            (editConfig.trimStartRatio > 0.01f || editConfig.trimEndRatio < 0.99f)
-        ) {
-            val startMs = (durationMs * editConfig.trimStartRatio.coerceIn(0f, 0.95f)).toLong()
-            val endMs = (durationMs * editConfig.trimEndRatio.coerceIn(0.05f, 1f)).toLong()
-                .coerceAtLeast(startMs + 500L)
-            mediaItemBuilder.setClippingConfiguration(
-                MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(startMs)
-                    .setEndPositionMs(endMs)
-                    .build()
-            )
-        }
-        exoPlayer.stop()
-        exoPlayer.clearMediaItems()
-        exoPlayer.setVideoEffects(effects)
-        exoPlayer.setMediaItem(mediaItemBuilder.build())
-        if (applyEffects && editConfig != null) {
-            exoPlayer.setPlaybackSpeed(editConfig.speedFactor.coerceIn(0.5f, 2.0f))
-            exoPlayer.volume = if (editConfig.audioMode == AudioTransformMode.MUTE_AUDIO) 0f else 1f
-        } else {
-            exoPlayer.setPlaybackSpeed(1f)
-            exoPlayer.volume = 1f
-        }
-        exoPlayer.prepare()
     }
 
     DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                playbackError = error.localizedMessage ?: "Playback error"
+            }
+        }
+        exoPlayer.addListener(listener)
         onDispose {
-            exoPlayer.release()
+            runCatching { exoPlayer.removeListener(listener) }
+            runCatching { exoPlayer.release() }
         }
     }
 
@@ -117,5 +142,15 @@ fun VideoPreviewPlayer(
             },
             modifier = Modifier.fillMaxSize()
         )
+        playbackError?.let { err ->
+            Text(
+                text = err,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(16.dp)
+            )
+        }
     }
 }

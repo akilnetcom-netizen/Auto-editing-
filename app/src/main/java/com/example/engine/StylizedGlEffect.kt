@@ -214,7 +214,7 @@ private class StylizedShaderProgram(
                     } else if (uStyleMode < 2.5) {
                         vec3 anime = floor(smoothCol * 8.0 + 0.5) / 8.0;
                         anime = boostSaturation(anime, 1.42);
-                        anime = pow(clamp(anime * 1.06, 0.0, 1.0), vec3(0.92));
+                        anime = pow(clamp(anime * 1.06, vec3(0.001), vec3(1.0)), vec3(0.92));
                         float lineArt = smoothstep(0.22, 0.50, edgeMag * (0.6 + uEdgeStrength * 0.85));
                         rgb = mix(anime, vec3(0.08, 0.07, 0.12), lineArt * 0.85 * clamp(uEdgeStrength, 0.0, 1.0));
                     } else {

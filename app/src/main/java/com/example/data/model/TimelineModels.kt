@@ -51,8 +51,34 @@ enum class KeyframeMotionPreset(val id: String) {
     ZOOM_OUT("zoom_out"),
     PAN_LEFT_RIGHT("pan_lr"),
     PAN_UP_DOWN("pan_ud"),
+    KEN_BURNS_DOC("ken_burns"),
     CUSTOM("custom")
 }
+
+enum class OverlayMotionPreset(val id: String) {
+    NONE("none"),
+    PULSE_HEARTBEAT("pulse"),
+    FLOAT_DRIFT("float"),
+    SLIDE_IN("slide_in"),
+    POP_BOUNCE("bounce")
+}
+
+enum class LogoCornerPreset(val id: String, val anchorX: Float, val anchorY: Float) {
+    TOP_RIGHT("top_right", 0.72f, 0.76f),
+    TOP_LEFT("top_left", -0.72f, 0.76f),
+    BOTTOM_RIGHT("bottom_right", 0.72f, -0.76f),
+    BOTTOM_LEFT("bottom_left", -0.72f, -0.76f)
+}
+
+data class DefaultLogoConfig(
+    val logoPath: String? = null,
+    val autoApply: Boolean = true,
+    val anchorX: Float = LogoCornerPreset.TOP_RIGHT.anchorX,
+    val anchorY: Float = LogoCornerPreset.TOP_RIGHT.anchorY,
+    val scale: Float = 0.24f,
+    val opacity: Float = 0.92f,
+    val motionPreset: OverlayMotionPreset = OverlayMotionPreset.NONE
+)
 
 data class KeyframeMotionConfig(
     val preset: KeyframeMotionPreset = KeyframeMotionPreset.NONE,
@@ -94,6 +120,15 @@ data class KeyframeMotionConfig(
                 startPanY = 0.85f,
                 endPanY = -0.85f
             )
+            KeyframeMotionPreset.KEN_BURNS_DOC -> KeyframeMotionConfig(
+                preset = KeyframeMotionPreset.KEN_BURNS_DOC,
+                startZoom = 1.08f,
+                endZoom = 1.32f,
+                startPanX = -0.55f,
+                startPanY = 0.35f,
+                endPanX = 0.55f,
+                endPanY = -0.35f
+            )
             KeyframeMotionPreset.CUSTOM -> KeyframeMotionConfig(
                 preset = KeyframeMotionPreset.CUSTOM,
                 startZoom = 1.04f,
@@ -105,24 +140,27 @@ data class KeyframeMotionConfig(
 
 enum class BuiltInStickerType(val id: String, val label: String, val badgeColorInt: Int) {
     SUBSCRIBE("sub", "SUBSCRIBE", 0xFFEF4444.toInt()),
-    LIVE_REC("live", "LIVE", 0xFFF97316.toInt()),
+    LIVE_REC("live", "BREAKING NEWS", 0xFFF97316.toInt()),
     NEW_DROP("new", "NEW", 0xFF00E5A3.toInt()),
     HD_PRO("hd", "4K PRO", 0xFF3B82F6.toInt()),
     FOLLOW("follow", "FOLLOW +", 0xFFA855F7.toInt()),
-    TRENDING("top", "TOP PICK", 0xFFF59E0B.toInt())
+    TRENDING("top", "FACT CHECK", 0xFFF59E0B.toInt())
 }
 
 data class StickerOverlayItem(
     val id: String = UUID.randomUUID().toString(),
     val displayName: String,
     val imageUri: Uri? = null,
+    val localFilePath: String? = null,
     val builtInType: BuiltInStickerType? = null,
     val scale: Float = 0.34f,
     val anchorX: Float = 0.55f, // -1f..1f NDC
     val anchorY: Float = 0.55f, // -1f..1f NDC
     val opacity: Float = 1.0f,
     val startMs: Long = 0L,
-    val endMs: Long = 6000L
+    val endMs: Long = 6000L,
+    val motionPreset: OverlayMotionPreset = OverlayMotionPreset.NONE,
+    val isDefaultLogo: Boolean = false
 )
 
 data class TimelineVideoClip(
@@ -137,7 +175,9 @@ data class TimelineVideoClip(
     val speedFactor: Float = 1.0f,
     val speedCurve: SpeedCurvePreset = SpeedCurvePreset.CONSTANT,
     val transitionIn: TransitionType = TransitionType.NONE,
-    val transitionDurationMs: Long = 600L
+    val transitionDurationMs: Long = 600L,
+    val hasAudio: Boolean = true,
+    val hasCornerLogoDetected: Boolean = false
 ) {
     val trimmedSourceDurationMs: Long
         get() = (trimEndMs - trimStartMs).coerceAtLeast(250L)
@@ -187,7 +227,9 @@ data class OverlayVideoConfig(
     val chromaKeyColor: ChromaKeyColor = ChromaKeyColor.GREEN,
     val chromaSimilarity: Float = 0.38f,
     val chromaSmoothness: Float = 0.14f,
-    val muted: Boolean = true
+    val autoBgRemove: Boolean = false,
+    val muted: Boolean = true,
+    val hasAudio: Boolean = true
 )
 
 data class WatermarkBlurConfig(
@@ -223,7 +265,7 @@ data class ProjectState(
     val textOverlays: List<TextOverlayItem> = emptyList(),
     val stickerOverlays: List<StickerOverlayItem> = emptyList(),
     val selectedStickerId: String? = null,
-    val editConfig: AutoEditConfig = AutoEditConfig.forPreset(AutoEditPreset.AUTO_REMIX)
+    val editConfig: AutoEditConfig = AutoEditConfig.forPreset(AutoEditPreset.NEWS_DOC)
 ) {
     val totalVideoDurationMs: Long
         get() = videoClips.sumOf { it.effectiveDurationMs }
@@ -265,11 +307,15 @@ data class ProjectState(
             parts.add("Keyframe Motion")
         }
         if (overlayVideo != null) {
-            parts.add(if (overlayVideo.chromaKeyEnabled) "Chroma PiP" else "Video PiP")
+            when {
+                overlayVideo.autoBgRemove -> parts.add("Auto BG PiP")
+                overlayVideo.chromaKeyEnabled -> parts.add("Chroma PiP")
+                else -> parts.add("Video PiP")
+            }
         }
         if (watermarkBlur.enabled) parts.add("Blur Mask")
         if (textOverlays.isNotEmpty()) parts.add("${textOverlays.size} Text")
-        if (stickerOverlays.isNotEmpty()) parts.add("${stickerOverlays.size} Stickers")
+        if (stickerOverlays.isNotEmpty()) parts.add("${stickerOverlays.size} Stickers/GIF")
         parts.add(editConfig.summaryString())
         return parts.joinToString(" • ")
     }

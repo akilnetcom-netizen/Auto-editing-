@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.CropPortrait
+import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +69,14 @@ fun PresetCarousel(
     modifier: Modifier = Modifier
 ) {
     val itemsList = listOf(
+        PresetUiModel(
+            preset = AutoEditPreset.NEWS_DOC,
+            title = strings.presetNewsDocTitle,
+            subtitle = strings.presetNewsDocDesc,
+            icon = Icons.Rounded.Newspaper,
+            accent = ElectricMint,
+            accentBg = ElectricMintContainer
+        ),
         PresetUiModel(
             preset = AutoEditPreset.AUTO_REMIX,
             title = strings.presetAutoRemixTitle,

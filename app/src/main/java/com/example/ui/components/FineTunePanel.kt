@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Animation
+import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Flip
@@ -44,6 +45,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AspectRatioOption
 import com.example.data.model.AudioTransformMode
+import com.example.data.model.AutoBgRemoveMode
 import com.example.data.model.AutoEditConfig
 import com.example.data.model.ColorGradePreset
 import com.example.data.model.RenderSpeedProfile
@@ -122,6 +124,80 @@ fun FineTunePanel(
                     .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                // Auto Corner-Logo Crop toggle + margin slider
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(StudioSurfaceHighlight)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Crop,
+                            contentDescription = null,
+                            tint = ElectricMint
+                        )
+                        Text(
+                            text = strings.autoCornerCropLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Switch(
+                        checked = config.autoCornerCrop,
+                        onCheckedChange = { checked ->
+                            onUpdateConfig { it.copy(autoCornerCrop = checked) }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedTrackColor = ElectricMint
+                        ),
+                        modifier = Modifier.testTag("auto_corner_crop_switch")
+                    )
+                }
+
+                if (config.autoCornerCrop) {
+                    SliderControlRow(
+                        label = strings.cornerCropMarginLabel,
+                        valueText = "${(config.cornerCropPercent * 100).toInt()}%",
+                        value = config.cornerCropPercent,
+                        valueRange = 0.06f..0.22f,
+                        onValueChange = { margin ->
+                            onUpdateConfig { it.copy(cornerCropPercent = margin) }
+                        }
+                    )
+                }
+
+                // Auto Background Remove selector (Studio Blur / Dark Studio / Green BG)
+                val bgModes = listOf(
+                    AutoBgRemoveMode.NONE,
+                    AutoBgRemoveMode.STUDIO_BLUR,
+                    AutoBgRemoveMode.DARK_STUDIO,
+                    AutoBgRemoveMode.GREEN_SCREEN
+                )
+                ChipGroupRow(
+                    title = strings.autoBgRemoveLabel,
+                    items = bgModes,
+                    selectedItem = config.autoBgRemoveMode,
+                    labelFor = { mode ->
+                        when (mode) {
+                            AutoBgRemoveMode.NONE -> strings.bgModeNone
+                            AutoBgRemoveMode.STUDIO_BLUR -> strings.bgModeStudioBlur
+                            AutoBgRemoveMode.DARK_STUDIO -> strings.bgModeDarkStudio
+                            AutoBgRemoveMode.GREEN_SCREEN -> strings.bgModeGreenScreen
+                            AutoBgRemoveMode.TRANSPARENT_CUTOUT -> strings.bgModeNone
+                        }
+                    },
+                    onSelect = { mode -> onUpdateConfig { it.copy(autoBgRemoveMode = mode) } }
+                )
+
                 // Visual Style (2D Cartoon / Anime / Comic / Normal)
                 ChipGroupRow(
                     title = strings.visualStyleLabel,

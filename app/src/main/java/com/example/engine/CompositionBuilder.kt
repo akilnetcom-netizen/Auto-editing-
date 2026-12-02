@@ -18,6 +18,7 @@ import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
 import com.example.data.model.AudioTransformMode
+import com.example.data.model.AutoBgRemoveMode
 import com.example.data.model.EditorMode
 import com.example.data.model.ProjectState
 import com.example.data.model.SpeedCurvePreset
@@ -44,28 +45,36 @@ object CompositionBuilder {
             keyframeMotion = project.keyframeMotion,
             totalDurationMs = project.totalVideoDurationMs,
             context = context,
-            includeResolutionCap = forExport
+            includeResolutionCap = forExport,
+            forPreview = !forExport
         )
 
+        val mainMuted = config.audioMode == AudioTransformMode.MUTE_AUDIO || config.originalAudioVolume <= 0.01f
+        val allClipsHaveAudio = mainClips.all { it.hasAudio }
+        val includeMainAudio = !mainMuted && allClipsHaveAudio
+
         val editedVideoItems = mainClips.mapIndexed { index, clip ->
+            val safeSourceDurMs = clip.sourceDurationMs.coerceAtLeast(300L)
             val builder = MediaItem.Builder().setUri(clip.uri)
             if (project.mode == EditorMode.AUTO && mainClips.size == 1 &&
                 (config.trimStartRatio > 0.01f || config.trimEndRatio < 0.99f)
             ) {
-                val startMs = (clip.sourceDurationMs * config.trimStartRatio.coerceIn(0f, 0.95f)).toLong()
-                val endMs = (clip.sourceDurationMs * config.trimEndRatio.coerceIn(0.05f, 1f)).toLong()
-                    .coerceAtLeast(startMs + 300L)
+                val startMs = (safeSourceDurMs * config.trimStartRatio.coerceIn(0f, 0.95f)).toLong()
+                val endMs = (safeSourceDurMs * config.trimEndRatio.coerceIn(0.05f, 1f)).toLong()
+                    .coerceIn((startMs + 300L).coerceAtMost(safeSourceDurMs), safeSourceDurMs)
                 builder.setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder()
                         .setStartPositionMs(startMs)
                         .setEndPositionMs(endMs)
                         .build()
                 )
-            } else if (clip.trimStartMs > 0L || clip.trimEndMs < clip.sourceDurationMs) {
+            } else if (clip.trimStartMs > 0L || clip.trimEndMs < safeSourceDurMs) {
+                val startMs = clip.trimStartMs.coerceIn(0L, (safeSourceDurMs - 250L).coerceAtLeast(0L))
+                val endMs = clip.trimEndMs.coerceIn((startMs + 250L).coerceAtMost(safeSourceDurMs), safeSourceDurMs)
                 builder.setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder()
-                        .setStartPositionMs(clip.trimStartMs)
-                        .setEndPositionMs(clip.trimEndMs.coerceAtLeast(clip.trimStartMs + 250L))
+                        .setStartPositionMs(startMs)
+                        .setEndPositionMs(endMs)
                         .build()
                 )
             }
@@ -76,65 +85,67 @@ object CompositionBuilder {
             }
 
             val effectiveSpeed = if (project.mode == EditorMode.AUTO) {
-                config.speedFactor
+                config.speedFactor.coerceIn(0.25f, 4.0f)
             } else {
-                clip.speedFactor
+                clip.speedFactor.coerceIn(0.25f, 4.0f)
             }
             val useCurve = project.mode == EditorMode.MANUAL && clip.speedCurve != SpeedCurvePreset.CONSTANT
 
             val itemAudioProcessors = mutableListOf<AudioProcessor>()
+            if (includeMainAudio) {
+                if (config.audioMode == AudioTransformMode.PITCH_AND_SPEED && abs(config.pitchFactor - 1f) >= 0.005f) {
+                    itemAudioProcessors.add(SonicAudioProcessor().apply { setPitch(config.pitchFactor.coerceIn(0.5f, 2.0f)) })
+                }
+
+                if (config.noiseReductionEnabled) {
+                    itemAudioProcessors.add(NoiseReductionAudioProcessor(config.noiseReductionStrength))
+                }
+
+                if (abs(config.originalAudioVolume - 1f) >= 0.02f) {
+                    itemAudioProcessors.add(VolumeAudioProcessor(config.originalAudioVolume))
+                }
+            }
+
+            val itemBuilder = EditedMediaItem.Builder(builder.build())
+                .setDurationUs(safeSourceDurMs * 1000L)
+                .setEffects(Effects(itemAudioProcessors, itemVideoEffects))
+                .setRemoveAudio(!includeMainAudio)
+
             if (useCurve) {
                 val speedProvider = buildSpeedCurveProvider(
                     curve = clip.speedCurve,
                     sourceDurationUs = clip.trimmedSourceDurationMs * 1000L
                 )
-                val speedPair = Effects.createExperimentalSpeedChangingEffect(speedProvider)
-                if (config.audioMode != AudioTransformMode.MUTE_AUDIO) {
-                    itemAudioProcessors.add(speedPair.first)
-                }
-                itemVideoEffects.add(speedPair.second)
+                itemBuilder.setSpeed(speedProvider)
             } else if (abs(effectiveSpeed - 1f) >= 0.01f) {
-                val speedProvider = object : SpeedProvider {
+                itemBuilder.setSpeed(object : SpeedProvider {
                     override fun getSpeed(presentationTimeUs: Long): Float = effectiveSpeed
                     override fun getNextSpeedChangeTimeUs(presentationTimeUs: Long): Long = C.TIME_UNSET
-                }
-                val speedPair = Effects.createExperimentalSpeedChangingEffect(speedProvider)
-                if (config.audioMode != AudioTransformMode.MUTE_AUDIO) {
-                    itemAudioProcessors.add(speedPair.first)
-                }
-                itemVideoEffects.add(speedPair.second)
-            }
-
-            if (config.audioMode == AudioTransformMode.PITCH_AND_SPEED && abs(config.pitchFactor - 1f) >= 0.005f) {
-                itemAudioProcessors.add(SonicAudioProcessor().apply { setPitch(config.pitchFactor) })
-            }
-
-            if (config.noiseReductionEnabled && config.audioMode != AudioTransformMode.MUTE_AUDIO) {
-                itemAudioProcessors.add(NoiseReductionAudioProcessor(config.noiseReductionStrength))
-            }
-
-            if (abs(config.originalAudioVolume - 1f) >= 0.02f && config.audioMode != AudioTransformMode.MUTE_AUDIO) {
-                itemAudioProcessors.add(VolumeAudioProcessor(config.originalAudioVolume))
-            }
-
-            val itemBuilder = EditedMediaItem.Builder(builder.build())
-                .setDurationUs(clip.trimmedSourceDurationMs * 1000L)
-                .setEffects(Effects(itemAudioProcessors, itemVideoEffects))
-
-            if (config.audioMode == AudioTransformMode.MUTE_AUDIO || config.originalAudioVolume <= 0.01f) {
-                itemBuilder.setRemoveAudio(true)
+                })
             }
 
             itemBuilder.build()
         }
 
-        val mainVideoSequence = EditedMediaItemSequence.withAudioAndVideoFrom(editedVideoItems)
+        val mainVideoSequence = if (includeMainAudio) {
+            EditedMediaItemSequence.withAudioAndVideoFrom(editedVideoItems)
+        } else {
+            EditedMediaItemSequence.withVideoFrom(editedVideoItems)
+        }
         val sequences = mutableListOf<EditedMediaItemSequence>()
         val overlay = project.overlayVideo
         var hasOverlaySequence = false
 
         if (overlay != null) {
             val overlayVideoEffects = mutableListOf<Effect>()
+            if (overlay.autoBgRemove) {
+                overlayVideoEffects.add(
+                    AutoBgRemoveGlEffect(
+                        mode = AutoBgRemoveMode.TRANSPARENT_CUTOUT,
+                        forPreview = !forExport
+                    )
+                )
+            }
             if (overlay.chromaKeyEnabled) {
                 overlayVideoEffects.add(
                     ChromaKeyGlEffect(
@@ -145,8 +156,10 @@ object CompositionBuilder {
                     )
                 )
             }
+            val safeOverlaySourceDurMs = overlay.sourceDurationMs.coerceAtLeast(300L)
             val maxOverlayDurMs = (project.totalVideoDurationMs - overlay.timelineStartMs)
-                .coerceIn(500L, overlay.sourceDurationMs)
+                .coerceIn(250L.coerceAtMost(safeOverlaySourceDurMs), safeOverlaySourceDurMs)
+            val removeOverlayAudio = overlay.muted || !overlay.hasAudio
 
             val overlayItem = EditedMediaItem.Builder(
                 MediaItem.Builder()
@@ -159,12 +172,17 @@ object CompositionBuilder {
                     )
                     .build()
             )
-                .setDurationUs(maxOverlayDurMs * 1000L)
-                .setRemoveAudio(overlay.muted)
+                .setDurationUs(safeOverlaySourceDurMs * 1000L)
+                .setRemoveAudio(removeOverlayAudio)
                 .setEffects(Effects(emptyList(), overlayVideoEffects))
                 .build()
 
-            val seqBuilder = EditedMediaItemSequence.Builder(emptyList())
+            val overlayTracks = if (removeOverlayAudio) {
+                setOf(C.TRACK_TYPE_VIDEO)
+            } else {
+                setOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO)
+            }
+            val seqBuilder = EditedMediaItemSequence.Builder(overlayTracks)
             if (overlay.timelineStartMs > 0L) {
                 seqBuilder.addGap(overlay.timelineStartMs * 1000L)
             }
@@ -203,6 +221,7 @@ object CompositionBuilder {
 
         val compositionBuilder = Composition.Builder(sequences)
             .setEffects(Effects(emptyList(), globalVideoEffects))
+            .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
 
         if (hasOverlaySequence && overlay != null) {
             compositionBuilder.setVideoCompositorSettings(object : VideoCompositorSettings {
@@ -216,7 +235,7 @@ object CompositionBuilder {
                             .setScale(overlay.scale, overlay.scale)
                             .setOverlayFrameAnchor(0f, 0f)
                             .setBackgroundFrameAnchor(overlay.anchorX, overlay.anchorY)
-                            .setAlphaScale(if (overlay.chromaKeyEnabled) 1f else overlay.opacity)
+                            .setAlphaScale(if (overlay.chromaKeyEnabled || overlay.autoBgRemove) 1f else overlay.opacity)
                             .build()
                     } else {
                         StaticOverlaySettings.Builder().build()
@@ -255,8 +274,8 @@ object CompositionBuilder {
         duckMultiplier: Float,
         noiseReductionStrength: Float
     ): EditedMediaItemSequence? {
-        if (clips.isEmpty()) return null
-        val seqBuilder = EditedMediaItemSequence.Builder(emptyList())
+        if (clips.isEmpty() || totalVideoDurationMs <= 0L) return null
+        val seqBuilder = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
         var cursorMs = 0L
         var addedAny = false
 
@@ -267,9 +286,12 @@ object CompositionBuilder {
             if (gapMs > 15L) {
                 seqBuilder.addGap(gapMs * 1000L)
             }
+            val safeSourceDurMs = clip.sourceDurationMs.coerceAtLeast(250L)
+            val safeTrimStartMs = clip.trimStartMs.coerceIn(0L, (safeSourceDurMs - 250L).coerceAtLeast(0L))
             val maxAvailMs = (totalVideoDurationMs - startAtMs).coerceAtLeast(250L)
-            val trimDurMs = (clip.trimEndMs - clip.trimStartMs).coerceIn(250L, maxAvailMs)
-            val endPosMs = (clip.trimStartMs + trimDurMs).coerceAtMost(clip.sourceDurationMs)
+            val trimDurMs = (clip.trimEndMs - safeTrimStartMs).coerceIn(250L, maxAvailMs)
+            val endPosMs = (safeTrimStartMs + trimDurMs)
+                .coerceIn((safeTrimStartMs + 250L).coerceAtMost(safeSourceDurMs), safeSourceDurMs)
 
             val processors = mutableListOf<AudioProcessor>()
             if (clip.noiseReduction) {
@@ -288,27 +310,27 @@ object CompositionBuilder {
                 processors.add(VolumeAudioProcessor(clip.volume))
             }
             if (abs(clip.pitchFactor - 1f) >= 0.005f) {
-                processors.add(SonicAudioProcessor().apply { setPitch(clip.pitchFactor) })
+                processors.add(SonicAudioProcessor().apply { setPitch(clip.pitchFactor.coerceIn(0.5f, 2.0f)) })
             }
 
             val mediaItem = MediaItem.Builder()
                 .setUri(clip.uri)
                 .setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder()
-                        .setStartPositionMs(clip.trimStartMs)
+                        .setStartPositionMs(safeTrimStartMs)
                         .setEndPositionMs(endPosMs)
                         .build()
                 )
                 .build()
 
             val editedAudio = EditedMediaItem.Builder(mediaItem)
-                .setDurationUs((endPosMs - clip.trimStartMs).coerceAtLeast(250L) * 1000L)
+                .setDurationUs(safeSourceDurMs * 1000L)
                 .setRemoveVideo(true)
                 .setEffects(Effects(processors, emptyList()))
                 .build()
 
             seqBuilder.addItem(editedAudio)
-            cursorMs = startAtMs + (endPosMs - clip.trimStartMs)
+            cursorMs = startAtMs + (endPosMs - safeTrimStartMs)
             addedAny = true
         }
 
