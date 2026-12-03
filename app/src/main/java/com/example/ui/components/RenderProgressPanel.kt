@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -41,24 +42,29 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.local.RenderedClipEntity
+import com.example.data.model.AutoPublishSettings
 import com.example.data.model.RenderState
 import com.example.ui.strings.UiStrings
 import com.example.ui.theme.ElectricMint
 import com.example.ui.theme.ElectricMintContainer
 import com.example.ui.theme.ErrorContainerDark
 import com.example.ui.theme.ErrorCrimson
+import com.example.ui.theme.StudioBlue
 import com.example.ui.theme.StudioOutline
 import com.example.ui.theme.StudioSurfaceElevated
 import com.example.ui.theme.StudioSurfaceHighlight
+import com.example.ui.theme.WarmCoral
 
 @Composable
 fun RenderStatusCard(
     strings: UiStrings,
     renderState: RenderState,
+    autoPublishSettings: AutoPublishSettings = AutoPublishSettings(),
     onCancelRender: () -> Unit,
     onPlayClip: (RenderedClipEntity) -> Unit,
     onSaveToGallery: (RenderedClipEntity) -> Unit,
     onShareClip: (RenderedClipEntity) -> Unit,
+    onDirectPublishClip: (RenderedClipEntity, Boolean, Boolean) -> Unit = { _, _, _ -> },
     onDismissOrReset: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier
@@ -280,6 +286,52 @@ fun RenderStatusCard(
                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(strings.renderAnother)
+                    }
+                }
+
+                if (autoPublishSettings.shouldSkipGallerySave) {
+                    Text(
+                        text = strings.directAutoUploadQueuedNote,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = StudioBlue
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { onDirectPublishClip(clip, true, false) },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("quick_publish_youtube_button")
+                    ) {
+                        Icon(
+                            Icons.Rounded.CloudUpload,
+                            contentDescription = null,
+                            tint = WarmCoral,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("YouTube", color = WarmCoral)
+                    }
+                    OutlinedButton(
+                        onClick = { onDirectPublishClip(clip, false, true) },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("quick_publish_facebook_button")
+                    ) {
+                        Icon(
+                            Icons.Rounded.CloudUpload,
+                            contentDescription = null,
+                            tint = StudioBlue,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Facebook", color = StudioBlue)
                     }
                 }
             }

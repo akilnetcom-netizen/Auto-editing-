@@ -5,6 +5,7 @@ import com.example.data.model.AudioTransformMode
 import com.example.data.model.AutoBgRemoveMode
 import com.example.data.model.AutoEditConfig
 import com.example.data.model.AutoEditPreset
+import com.example.data.model.AutoPublishSettings
 import com.example.data.model.BuiltInStickerType
 import com.example.data.model.ChromaKeyColor
 import com.example.data.model.DefaultLogoConfig
@@ -15,13 +16,19 @@ import com.example.data.model.LogoCornerPreset
 import com.example.data.model.OverlayMotionPreset
 import com.example.data.model.ProjectState
 import com.example.data.model.RenderSpeedProfile
+import com.example.data.model.SocialPlatform
+import com.example.data.model.SocialUploadJobStatus
+import com.example.data.model.SocialUploadStatusBus
 import com.example.data.model.SpeedCurvePreset
 import com.example.data.model.StickerOverlayItem
 import com.example.data.model.TextAnimationType
 import com.example.data.model.TextOverlayItem
 import com.example.data.model.TransitionType
+import com.example.data.model.UploadJobState
 import com.example.data.model.VisualStylePreset
 import com.example.data.model.WatermarkBlurConfig
+import com.example.data.model.YouTubePrivacy
+import com.example.engine.SocialAuthManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -153,5 +160,66 @@ class ExampleUnitTest {
     val kenBurns = KeyframeMotionConfig.fromPreset(KeyframeMotionPreset.KEN_BURNS_DOC)
     assertTrue(kenBurns.endZoom > kenBurns.startZoom)
     assertTrue(kenBurns.startPanX < kenBurns.endPanX)
+  }
+
+  @Test
+  fun autoPublishSettingsSkipGalleryOnlyWhenTargetActive() {
+    val disconnected = AutoPublishSettings(
+      youTubeConnected = false,
+      autoPublishYouTube = true,
+      skipGallerySave = true
+    )
+    assertFalse(disconnected.hasAnyAutoPublishTarget)
+    assertFalse(disconnected.shouldSkipGallerySave)
+
+    val connectedAndEnabled = AutoPublishSettings(
+      youTubeConnected = true,
+      youTubeChannelId = "UC123",
+      youTubeChannelName = "News Channel",
+      autoPublishYouTube = true,
+      skipGallerySave = true
+    )
+    assertTrue(connectedAndEnabled.hasAnyAutoPublishTarget)
+    assertTrue(connectedAndEnabled.shouldSkipGallerySave)
+
+    val zeroSetupQuickSend = AutoPublishSettings(
+      quickSendYouTubeApp = true,
+      skipGallerySave = true
+    )
+    assertTrue(zeroSetupQuickSend.hasAnyQuickSendTarget)
+    assertTrue(zeroSetupQuickSend.shouldSkipGallerySave)
+
+    assertEquals("unlisted", YouTubePrivacy.UNLISTED.apiValue)
+    assertTrue(SocialAuthManager.youTubeRedirectUri().endsWith(":/oauth2/youtube"))
+    assertTrue(
+      SocialAuthManager.facebookRedirectUri().endsWith("://oauth2/facebook") ||
+        SocialAuthManager.facebookRedirectUri().endsWith("://authorize")
+    )
+  }
+
+  @Test
+  fun socialUploadStatusBusTracksProgressAndDismissesCompleted() {
+    val activeJob = SocialUploadJobStatus(
+      jobId = "test_active",
+      platform = SocialPlatform.YOUTUBE,
+      clipTitle = "Test Clip",
+      progressPercent = 42,
+      state = UploadJobState.UPLOADING
+    )
+    val doneJob = SocialUploadJobStatus(
+      jobId = "test_done",
+      platform = SocialPlatform.FACEBOOK,
+      clipTitle = "Finished Clip",
+      progressPercent = 100,
+      state = UploadJobState.PUBLISHED
+    )
+    SocialUploadStatusBus.upsertJob(activeJob)
+    SocialUploadStatusBus.upsertJob(doneJob)
+    assertTrue(SocialUploadStatusBus.jobs.value.any { it.jobId == "test_active" && it.progressPercent == 42 })
+    assertTrue(SocialUploadStatusBus.jobs.value.any { it.jobId == "test_done" })
+
+    SocialUploadStatusBus.dismissCompleted()
+    assertTrue(SocialUploadStatusBus.jobs.value.any { it.jobId == "test_active" })
+    assertFalse(SocialUploadStatusBus.jobs.value.any { it.jobId == "test_done" })
   }
 }

@@ -73,4 +73,86 @@ object MediaStoreExporter {
         }
         context.startActivity(chooser)
     }
+
+    fun isYouTubeAppInstalled(context: Context): Boolean =
+        isPackageInstalled(context, "com.google.android.youtube")
+
+    fun detectedFacebookPackage(context: Context): String? =
+        listOf("com.facebook.katana", "com.facebook.pages.app", "com.facebook.lite")
+            .firstOrNull { isPackageInstalled(context, it) }
+
+    fun isPackageInstalled(context: Context, packageName: String): Boolean =
+        runCatching {
+            context.packageManager.getPackageInfo(packageName, 0)
+            true
+        }.getOrDefault(false)
+
+    fun shareDirectToYouTube(context: Context, filePath: String, title: String) {
+        shareToTargetPackage(
+            context = context,
+            filePath = filePath,
+            title = title,
+            preferredPackage = "com.google.android.youtube".takeIf { isPackageInstalled(context, it) }
+        )
+    }
+
+    fun shareDirectToFacebook(context: Context, filePath: String, title: String) {
+        shareToTargetPackage(
+            context = context,
+            filePath = filePath,
+            title = title,
+            preferredPackage = detectedFacebookPackage(context)
+        )
+    }
+
+    private fun shareToTargetPackage(
+        context: Context,
+        filePath: String,
+        title: String,
+        preferredPackage: String?
+    ) {
+        val file = File(filePath)
+        if (!file.exists()) return
+        val contentUri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "video/mp4"
+            putExtra(Intent.EXTRA_STREAM, contentUri)
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            putExtra(Intent.EXTRA_TEXT, title)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (!preferredPackage.isNullOrBlank()) {
+                setPackage(preferredPackage)
+            }
+        }
+        val resolved = preferredPackage != null &&
+            sendIntent.resolveActivity(context.packageManager) != null
+
+        if (resolved) {
+            runCatching {
+                sendIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(sendIntent)
+            }.onFailure {
+                val chooser = Intent.createChooser(sendIntent.apply { setPackage(null) }, title).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(chooser)
+            }
+        } else {
+            val fallback = Intent(Intent.ACTION_SEND).apply {
+                type = "video/mp4"
+                putExtra(Intent.EXTRA_STREAM, contentUri)
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                putExtra(Intent.EXTRA_TEXT, title)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(fallback, title).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+        }
+    }
 }

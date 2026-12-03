@@ -17,4 +17,8 @@
     <string name="notif_render_done">Render complete</string>
     <string name="notif_render_failed">Render failed</string>
     <string name="notif_action_cancel">Cancel</string>
+    <string name="notif_channel_upload">Direct Social Auto-Upload</string>
+    <string name="notif_upload_running">Uploading to channel…</string>
+    <string name="notif_upload_done">Auto-upload complete</string>
+    <string name="notif_upload_failed">Auto-upload error</string>
 </resources>

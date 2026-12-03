@@ -27,6 +27,7 @@ import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import com.example.MainActivity
 import com.example.R
+import com.example.data.PreferencesRepository
 import com.example.data.local.ClipShiftDatabase
 import com.example.data.local.RenderedClipEntity
 import com.example.data.model.ProjectState
@@ -35,6 +36,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
@@ -145,19 +147,39 @@ class VideoRenderService : Service() {
                     )
 
                     serviceScope.launch {
+                        val publishSettings = runCatching {
+                            PreferencesRepository(applicationContext).autoPublishFlow.first()
+                        }.getOrNull()
+
                         val dao = ClipShiftDatabase.getInstance(applicationContext).renderedClipDao()
                         val insertedId = dao.insert(clip)
-                        val galleryUri = MediaStoreExporter.saveToGallery(
-                            applicationContext,
-                            outputFile,
-                            title
-                        )
+
+                        val skipSave = publishSettings?.shouldSkipGallerySave == true
+                        val galleryUri = if (!skipSave) {
+                            MediaStoreExporter.saveToGallery(
+                                applicationContext,
+                                outputFile,
+                                title
+                            )
+                        } else {
+                            null
+                        }
                         if (galleryUri != null) {
                             dao.updateGalleryUri(insertedId, galleryUri)
                         }
                         val finalClip = clip.copy(id = insertedId, galleryUri = galleryUri)
                         RenderProgressBus.updateState(RenderState.Completed(finalClip))
                         postFinishedNotification(getString(R.string.notif_render_done), "$title.mp4")
+
+                        if (publishSettings != null && publishSettings.hasAnyAutoPublishTarget) {
+                            SocialPublishWorker.enqueue(
+                                context = applicationContext,
+                                outputPath = outputFile.absolutePath,
+                                clipTitle = title,
+                                editsSummary = finalClip.appliedEditsSummary,
+                                settings = publishSettings
+                            )
+                        }
                         stopForegroundAndSelf()
                     }
                 }

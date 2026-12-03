@@ -3,6 +3,7 @@ package com.example
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -59,7 +60,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.data.model.RenderState
 import com.example.ui.ClipShiftViewModel
+import com.example.ui.components.FacebookPagePickerDialog
 import com.example.ui.components.StudioHeader
 import com.example.ui.screens.ExportsScreen
 import com.example.ui.screens.PlayerScreen
@@ -70,6 +73,9 @@ import com.example.ui.theme.ElectricMint
 import com.example.ui.theme.ElectricMintContainer
 import com.example.ui.theme.StudioBackground
 import com.example.ui.theme.StudioSurface
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 object NavRoutes {
     const val STUDIO = "studio"
@@ -79,19 +85,35 @@ object NavRoutes {
 }
 
 class MainActivity : ComponentActivity() {
+
+    private val _pendingOAuthUri = MutableStateFlow<Uri?>(null)
+    private val pendingOAuthUri: StateFlow<Uri?> = _pendingOAuthUri.asStateFlow()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        _pendingOAuthUri.value = intent?.data
         enableEdgeToEdge()
         setContent {
             ClipShiftTheme {
-                ClipShiftApp()
+                ClipShiftApp(
+                    pendingOAuthUriFlow = pendingOAuthUri,
+                    onConsumeOAuthUri = { _pendingOAuthUri.value = null }
+                )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        _pendingOAuthUri.value = intent.data
     }
 }
 
 @Composable
 fun ClipShiftApp(
+    pendingOAuthUriFlow: StateFlow<Uri?>,
+    onConsumeOAuthUri: () -> Unit,
     viewModel: ClipShiftViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -110,7 +132,26 @@ fun ClipShiftApp(
     val onlineSfxState by viewModel.onlineSfxState.collectAsStateWithLifecycle()
     val downloadingAssetId by viewModel.downloadingAssetId.collectAsStateWithLifecycle()
     val renderedClips by viewModel.renderedClips.collectAsStateWithLifecycle()
+    val autoPublishSettings by viewModel.autoPublishSettings.collectAsStateWithLifecycle()
+    val uploadJobs by viewModel.uploadJobs.collectAsStateWithLifecycle()
+    val pendingFacebookPages by viewModel.pendingFacebookPages.collectAsStateWithLifecycle()
+    val pendingOAuthUri by pendingOAuthUriFlow.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+
+    LaunchedEffect(pendingOAuthUri) {
+        val uri = pendingOAuthUri
+        if (uri != null) {
+            viewModel.handleOAuthRedirectUri(uri)
+            onConsumeOAuthUri()
+        }
+    }
+
+    LaunchedEffect(renderState) {
+        val done = renderState as? RenderState.Completed
+        if (done != null) {
+            viewModel.maybeAutoQuickSendOnRenderComplete(done.clip)
+        }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(snackbarMessage) {
@@ -403,6 +444,17 @@ fun ClipShiftApp(
                                 onlineStickersState = onlineStickersState,
                                 onlineSfxState = onlineSfxState,
                                 downloadingAssetId = downloadingAssetId,
+                                autoPublishSettings = autoPublishSettings,
+                                uploadJobs = uploadJobs,
+                                onToggleQuickSendYouTube = viewModel::setQuickSendYouTubeApp,
+                                onToggleQuickSendFacebook = viewModel::setQuickSendFacebookApp,
+                                onConnectYouTube = viewModel::connectYouTube,
+                                onConnectFacebook = viewModel::connectFacebook,
+                                onDisconnectYouTube = viewModel::disconnectYouTube,
+                                onDisconnectFacebook = viewModel::disconnectFacebook,
+                                onUpdateAutoPublish = viewModel::updateAutoPublishSettings,
+                                onDismissUploadJobs = viewModel::dismissCompletedUploadJobs,
+                                onDirectPublishClip = viewModel::publishClipDirectly,
                                 onSetEditorMode = viewModel::setEditorMode,
                                 onPickNewProjectVideos = {
                                     newProjectVideoPicker.launch(
@@ -502,11 +554,15 @@ fun ClipShiftApp(
                             ExportsScreen(
                                 strings = strings,
                                 clips = renderedClips,
+                                autoPublishSettings = autoPublishSettings,
+                                uploadJobs = uploadJobs,
                                 onPlayClip = { clip ->
                                     navController.navigate(NavRoutes.playerRoute(clip.id))
                                 },
                                 onSaveToGallery = viewModel::saveClipToGallery,
                                 onShareClip = viewModel::shareClip,
+                                onDirectPublishClip = viewModel::publishClipDirectly,
+                                onDismissUploadJobs = viewModel::dismissCompletedUploadJobs,
                                 onDeleteClip = viewModel::deleteClip
                             )
                         }
@@ -534,6 +590,15 @@ fun ClipShiftApp(
                     }
                 }
             }
+        }
+
+        if (pendingFacebookPages.isNotEmpty()) {
+            FacebookPagePickerDialog(
+                strings = strings,
+                pages = pendingFacebookPages,
+                onSelectPage = viewModel::selectFacebookPage,
+                onDismiss = viewModel::dismissFacebookPagePicker
+            )
         }
     }
 }

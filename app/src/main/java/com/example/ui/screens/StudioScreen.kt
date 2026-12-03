@@ -56,6 +56,7 @@ import com.example.R
 import com.example.data.local.RenderedClipEntity
 import com.example.data.model.AutoEditConfig
 import com.example.data.model.AutoEditPreset
+import com.example.data.model.AutoPublishSettings
 import com.example.data.model.BuiltInStickerType
 import com.example.data.model.DefaultLogoConfig
 import com.example.data.model.EditorMode
@@ -66,16 +67,20 @@ import com.example.data.model.OverlayVideoConfig
 import com.example.data.model.ProjectState
 import com.example.data.model.RenderSpeedProfile
 import com.example.data.model.RenderState
+import com.example.data.model.SocialUploadJobStatus
 import com.example.data.model.SpeedCurvePreset
 import com.example.data.model.StickerOverlayItem
 import com.example.data.model.TextAnimationType
 import com.example.data.model.TransitionType
 import com.example.data.model.WatermarkBlurConfig
+import com.example.data.model.YouTubePrivacy
 import com.example.engine.BuiltInSfxType
 import com.example.engine.OnlineSfxAsset
 import com.example.engine.OnlineStickerAsset
 import com.example.engine.VoiceRecordingState
 import com.example.ui.OnlineAssetUiState
+import com.example.ui.components.AutoPublishCard
+import com.example.ui.components.BackgroundUploadStatusStrip
 import com.example.ui.components.CompositionPreviewPlayer
 import com.example.ui.components.FineTunePanel
 import com.example.ui.components.ManualToolDeck
@@ -109,6 +114,17 @@ fun StudioScreen(
     onlineStickersState: OnlineAssetUiState<OnlineStickerAsset>,
     onlineSfxState: OnlineAssetUiState<OnlineSfxAsset>,
     downloadingAssetId: String?,
+    autoPublishSettings: AutoPublishSettings,
+    uploadJobs: List<SocialUploadJobStatus>,
+    onToggleQuickSendYouTube: (Boolean) -> Unit,
+    onToggleQuickSendFacebook: (Boolean) -> Unit,
+    onConnectYouTube: () -> Unit,
+    onConnectFacebook: () -> Unit,
+    onDisconnectYouTube: () -> Unit,
+    onDisconnectFacebook: () -> Unit,
+    onUpdateAutoPublish: (Boolean?, Boolean?, Boolean?, YouTubePrivacy?, String?) -> Unit,
+    onDismissUploadJobs: () -> Unit,
+    onDirectPublishClip: (RenderedClipEntity, Boolean, Boolean) -> Unit,
     onSetEditorMode: (EditorMode) -> Unit,
     onPickNewProjectVideos: () -> Unit,
     onAddMoreVideos: () -> Unit,
@@ -214,6 +230,14 @@ fun StudioScreen(
                 )
             }
 
+            if (uploadJobs.isNotEmpty()) {
+                BackgroundUploadStatusStrip(
+                    strings = strings,
+                    jobs = uploadJobs,
+                    onDismissCompleted = onDismissUploadJobs
+                )
+            }
+
             if (isInspecting) {
                 Box(
                     modifier = Modifier
@@ -236,6 +260,17 @@ fun StudioScreen(
                     strings = strings,
                     selectedPreset = project.editConfig.preset,
                     onSelectPreset = onSelectPreset
+                )
+                AutoPublishCard(
+                    strings = strings,
+                    settings = autoPublishSettings,
+                    onToggleQuickSendYouTube = onToggleQuickSendYouTube,
+                    onToggleQuickSendFacebook = onToggleQuickSendFacebook,
+                    onConnectYouTube = onConnectYouTube,
+                    onConnectFacebook = onConnectFacebook,
+                    onDisconnectYouTube = onDisconnectYouTube,
+                    onDisconnectFacebook = onDisconnectFacebook,
+                    onUpdateSettings = onUpdateAutoPublish
                 )
             } else {
                 // Live Composition Preview Player
@@ -409,13 +444,27 @@ fun StudioScreen(
                     )
                 }
 
+                AutoPublishCard(
+                    strings = strings,
+                    settings = autoPublishSettings,
+                    onToggleQuickSendYouTube = onToggleQuickSendYouTube,
+                    onToggleQuickSendFacebook = onToggleQuickSendFacebook,
+                    onConnectYouTube = onConnectYouTube,
+                    onConnectFacebook = onConnectFacebook,
+                    onDisconnectYouTube = onDisconnectYouTube,
+                    onDisconnectFacebook = onDisconnectFacebook,
+                    onUpdateSettings = onUpdateAutoPublish
+                )
+
                 RenderStatusCard(
                     strings = strings,
                     renderState = renderState,
+                    autoPublishSettings = autoPublishSettings,
                     onCancelRender = onCancelRender,
                     onPlayClip = onPlayClip,
                     onSaveToGallery = onSaveToGallery,
                     onShareClip = onShareClip,
+                    onDirectPublishClip = onDirectPublishClip,
                     onDismissOrReset = onDismissRenderResult,
                     onRetry = onStartRender
                 )
