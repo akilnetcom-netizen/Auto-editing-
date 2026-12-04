@@ -105,6 +105,11 @@ enum class ProToolPanel {
     TEXT_OVERLAY,
     VOICE_MIC,
     OVERLAY_PIP,
+    OVERLAY_VOLUME,
+    OVERLAY_DUCKING,
+    OVERLAY_SPEED,
+    OVERLAY_CUTOUT,
+    OVERLAY_OPACITY,
     CUTOUT_BG,
     FILTERS_GRADE,
     EFFECTS_CARTOON,
@@ -167,6 +172,8 @@ fun ProToolPanelOverlay(
     onUpdateBlur: ((WatermarkBlurConfig) -> WatermarkBlurConfig) -> Unit,
     onPickOverlayVideo: () -> Unit,
     onUpdateOverlayVideo: ((OverlayVideoConfig) -> OverlayVideoConfig) -> Unit,
+    onTrimOverlay: (Long, Long) -> Unit = { _, _ -> },
+    onSplitOverlay: () -> Unit = {},
     onRemoveOverlayVideo: () -> Unit,
     onSetExportResolution: (RenderSpeedProfile) -> Unit,
     onStartRender: () -> Unit,
@@ -185,6 +192,11 @@ fun ProToolPanelOverlay(
         ProToolPanel.TEXT_OVERLAY -> strings.proToolText
         ProToolPanel.VOICE_MIC -> strings.proToolVoice
         ProToolPanel.OVERLAY_PIP -> strings.overlayVideoTitle
+        ProToolPanel.OVERLAY_VOLUME -> strings.overlayVolumeLabel
+        ProToolPanel.OVERLAY_DUCKING -> strings.overlayDuckingLabel
+        ProToolPanel.OVERLAY_SPEED -> strings.overlaySpeedLabel
+        ProToolPanel.OVERLAY_CUTOUT -> strings.overlayAutoBgLabel
+        ProToolPanel.OVERLAY_OPACITY -> strings.overlayOpacityLabel
         ProToolPanel.CUTOUT_BG -> strings.autoBgRemoveLabel
         ProToolPanel.FILTERS_GRADE -> strings.proToolFilters
         ProToolPanel.EFFECTS_CARTOON -> strings.proToolEffects
@@ -446,8 +458,150 @@ fun ProToolPanelOverlay(
                         overlay = project.overlayVideo,
                         onPickOverlayVideo = onPickOverlayVideo,
                         onUpdateOverlayVideo = onUpdateOverlayVideo,
+                        onTrimOverlay = onTrimOverlay,
+                        onSplitOverlay = onSplitOverlay,
                         onRemoveOverlayVideo = onRemoveOverlayVideo
                     )
+                }
+
+                ProToolPanel.OVERLAY_VOLUME -> {
+                    val ov = project.overlayVideo
+                    if (ov != null) {
+                        ManualSwitchRow(
+                            label = strings.overlayMuteLabel,
+                            checked = ov.muted,
+                            onCheckedChange = { m -> onUpdateOverlayVideo { it.copy(muted = m) } }
+                        )
+                        if (!ov.muted) {
+                            ManualSliderRow(
+                                label = strings.overlayVolumeLabel,
+                                valueText = "${(ov.volume * 100).toInt()}%",
+                                value = ov.volume,
+                                range = 0f..1.5f,
+                                onChange = { v -> onUpdateOverlayVideo { it.copy(volume = v) } }
+                            )
+                            ManualSwitchRow(
+                                label = strings.overlayDuckingLabel,
+                                checked = ov.duckBackgroundAudio,
+                                onCheckedChange = { d -> onUpdateOverlayVideo { it.copy(duckBackgroundAudio = d) } }
+                            )
+                        }
+                    }
+                }
+
+                ProToolPanel.OVERLAY_DUCKING -> {
+                    val ov = project.overlayVideo
+                    if (ov != null) {
+                        ManualSwitchRow(
+                            label = strings.overlayDuckingLabel,
+                            checked = ov.duckBackgroundAudio && !ov.muted,
+                            onCheckedChange = { d ->
+                                onUpdateOverlayVideo {
+                                    it.copy(duckBackgroundAudio = d, muted = if (d) false else it.muted)
+                                }
+                            }
+                        )
+                        if (ov.duckBackgroundAudio && !ov.muted) {
+                            ManualSliderRow(
+                                label = strings.overlayDuckLevelLabel,
+                                valueText = "${(ov.duckingLevel * 100).toInt()}%",
+                                value = ov.duckingLevel,
+                                range = 0.08f..0.75f,
+                                onChange = { l -> onUpdateOverlayVideo { it.copy(duckingLevel = l) } }
+                            )
+                        }
+                    }
+                }
+
+                ProToolPanel.OVERLAY_SPEED -> {
+                    val ov = project.overlayVideo
+                    if (ov != null) {
+                        Button(
+                            onClick = onSplitOverlay,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ElectricMintContainer,
+                                contentColor = ElectricMint
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.ContentCut, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.splitAtPlayhead)
+                        }
+                        ManualSliderRow(
+                            label = strings.overlaySpeedLabel,
+                            valueText = String.format(Locale.US, "%.2fx", ov.speedFactor),
+                            value = ov.speedFactor,
+                            range = 0.5f..2.0f,
+                            onChange = { sp -> onUpdateOverlayVideo { it.copy(speedFactor = sp) } }
+                        )
+                        val dur = ov.sourceDurationMs.coerceAtLeast(500L).toFloat()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(strings.overlayTrimLabel, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                text = "${formatDuration(ov.trimStartMs)} - ${formatDuration(ov.trimEndMs)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = SelectionYellow
+                            )
+                        }
+                        val startFrac = (ov.trimStartMs / dur).coerceIn(0f, 0.94f)
+                        val endFrac = (ov.trimEndMs / dur).coerceIn((startFrac + 0.05f).coerceAtMost(1f), 1f)
+                        RangeSlider(
+                            value = startFrac..endFrac,
+                            onValueChange = { range ->
+                                val s = (range.start * dur).toLong()
+                                val e = (range.endInclusive * dur).toLong().coerceAtLeast(s + 300L)
+                                onTrimOverlay(s, e)
+                            },
+                            colors = SliderDefaults.colors(
+                                thumbColor = SelectionYellow,
+                                activeTrackColor = SelectionYellow,
+                                inactiveTrackColor = StudioOutline
+                            )
+                        )
+                    }
+                }
+
+                ProToolPanel.OVERLAY_CUTOUT -> {
+                    OverlayCutoutAndChromaControls(
+                        strings = strings,
+                        overlay = project.overlayVideo,
+                        onUpdateOverlayVideo = onUpdateOverlayVideo
+                    )
+                }
+
+                ProToolPanel.OVERLAY_OPACITY -> {
+                    val ov = project.overlayVideo
+                    if (ov != null) {
+                        Text(
+                            text = strings.overlayDragHint,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SelectionYellow
+                        )
+                        ManualSliderRow(
+                            label = strings.overlayScaleLabel,
+                            valueText = "${(ov.scale * 100).toInt()}%",
+                            value = ov.scale,
+                            range = 0.16f..0.95f,
+                            onChange = { s -> onUpdateOverlayVideo { it.copy(scale = s) } }
+                        )
+                        ManualSliderRow(
+                            label = strings.overlayOpacityLabel,
+                            valueText = "${(ov.opacity * 100).toInt()}%",
+                            value = ov.opacity,
+                            range = 0.10f..1.0f,
+                            onChange = { op -> onUpdateOverlayVideo { it.copy(opacity = op) } }
+                        )
+                        ManualSwitchRow(
+                            label = strings.mirrorLabel,
+                            checked = ov.mirrorHorizontal,
+                            onCheckedChange = { m -> onUpdateOverlayVideo { it.copy(mirrorHorizontal = m) } }
+                        )
+                    }
                 }
 
                 ProToolPanel.CUTOUT_BG -> {
@@ -477,6 +631,8 @@ fun ProToolPanelOverlay(
                         overlay = project.overlayVideo,
                         onPickOverlayVideo = onPickOverlayVideo,
                         onUpdateOverlayVideo = onUpdateOverlayVideo,
+                        onTrimOverlay = onTrimOverlay,
+                        onSplitOverlay = onSplitOverlay,
                         onRemoveOverlayVideo = onRemoveOverlayVideo
                     )
                 }
@@ -1038,6 +1194,8 @@ private fun OverlayPipSection(
     overlay: OverlayVideoConfig?,
     onPickOverlayVideo: () -> Unit,
     onUpdateOverlayVideo: ((OverlayVideoConfig) -> OverlayVideoConfig) -> Unit,
+    onTrimOverlay: (Long, Long) -> Unit,
+    onSplitOverlay: () -> Unit,
     onRemoveOverlayVideo: () -> Unit
 ) {
     if (overlay == null) {
@@ -1062,53 +1220,112 @@ private fun OverlayPipSection(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Text(
-                text = strings.removeOverlayBtn,
-                style = MaterialTheme.typography.labelSmall,
-                color = ErrorCrimson,
-                modifier = Modifier
-                    .clickable(onClick = onRemoveOverlayVideo)
-                    .padding(6.dp)
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = strings.proToolReplace,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ElectricMint,
+                    modifier = Modifier
+                        .clickable(onClick = onPickOverlayVideo)
+                        .padding(6.dp)
+                )
+                Text(
+                    text = strings.removeOverlayBtn,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ErrorCrimson,
+                    modifier = Modifier
+                        .clickable(onClick = onRemoveOverlayVideo)
+                        .padding(6.dp)
+                )
+            }
         }
+        Text(
+            text = strings.overlayDragHint,
+            style = MaterialTheme.typography.labelSmall,
+            color = SelectionYellow.copy(alpha = 0.9f)
+        )
         ManualSliderRow(
             label = strings.overlayScaleLabel,
             valueText = "${(overlay.scale * 100).toInt()}%",
             value = overlay.scale,
-            range = 0.2f..1.0f,
+            range = 0.16f..0.95f,
             onChange = { s -> onUpdateOverlayVideo { it.copy(scale = s) } }
         )
-        ManualSwitchRow(
-            label = strings.overlayAutoBgLabel,
-            checked = overlay.autoBgRemove,
-            onCheckedChange = { enabled -> onUpdateOverlayVideo { it.copy(autoBgRemove = enabled) } }
+        ManualSliderRow(
+            label = strings.overlayOpacityLabel,
+            valueText = "${(overlay.opacity * 100).toInt()}%",
+            value = overlay.opacity,
+            range = 0.10f..1.0f,
+            onChange = { op -> onUpdateOverlayVideo { it.copy(opacity = op) } }
         )
         ManualSwitchRow(
-            label = strings.chromaKeyLabel,
-            checked = overlay.chromaKeyEnabled,
-            onCheckedChange = { enabled -> onUpdateOverlayVideo { it.copy(chromaKeyEnabled = enabled) } }
+            label = strings.overlayDuckingLabel,
+            checked = overlay.duckBackgroundAudio && !overlay.muted,
+            onCheckedChange = { enabled ->
+                onUpdateOverlayVideo {
+                    it.copy(duckBackgroundAudio = enabled, muted = if (enabled) false else it.muted)
+                }
+            }
         )
-        if (overlay.chromaKeyEnabled) {
-            ManualChipRow(
-                title = strings.chromaKeyLabel,
-                items = ChromaKeyColor.entries,
-                selected = overlay.chromaKeyColor,
-                labelFor = { c ->
-                    when (c) {
-                        ChromaKeyColor.GREEN -> strings.chromaColorGreen
-                        ChromaKeyColor.BLUE -> strings.chromaColorBlue
-                        ChromaKeyColor.BLACK -> strings.chromaColorBlack
-                    }
-                },
-                onSelect = { c -> onUpdateOverlayVideo { it.copy(chromaKeyColor = c) } }
-            )
+        if (!overlay.muted) {
             ManualSliderRow(
-                label = strings.chromaSimilarityLabel,
-                valueText = "${(overlay.chromaSimilarity * 100).toInt()}%",
-                value = overlay.chromaSimilarity,
-                range = 0.12f..0.75f,
-                onChange = { sim -> onUpdateOverlayVideo { it.copy(chromaSimilarity = sim) } }
+                label = strings.overlayVolumeLabel,
+                valueText = "${(overlay.volume * 100).toInt()}%",
+                value = overlay.volume,
+                range = 0f..1.5f,
+                onChange = { v -> onUpdateOverlayVideo { it.copy(volume = v) } }
             )
         }
+        ManualSwitchRow(
+            label = strings.mirrorLabel,
+            checked = overlay.mirrorHorizontal,
+            onCheckedChange = { m -> onUpdateOverlayVideo { it.copy(mirrorHorizontal = m) } }
+        )
+        OverlayCutoutAndChromaControls(
+            strings = strings,
+            overlay = overlay,
+            onUpdateOverlayVideo = onUpdateOverlayVideo
+        )
+    }
+}
+
+@Composable
+private fun OverlayCutoutAndChromaControls(
+    strings: UiStrings,
+    overlay: OverlayVideoConfig?,
+    onUpdateOverlayVideo: ((OverlayVideoConfig) -> OverlayVideoConfig) -> Unit
+) {
+    if (overlay == null) return
+    ManualSwitchRow(
+        label = strings.overlayAutoBgLabel,
+        checked = overlay.autoBgRemove,
+        onCheckedChange = { enabled -> onUpdateOverlayVideo { it.copy(autoBgRemove = enabled) } }
+    )
+    ManualSwitchRow(
+        label = strings.chromaKeyLabel,
+        checked = overlay.chromaKeyEnabled,
+        onCheckedChange = { enabled -> onUpdateOverlayVideo { it.copy(chromaKeyEnabled = enabled) } }
+    )
+    if (overlay.chromaKeyEnabled) {
+        ManualChipRow(
+            title = strings.chromaKeyLabel,
+            items = ChromaKeyColor.entries,
+            selected = overlay.chromaKeyColor,
+            labelFor = { c ->
+                when (c) {
+                    ChromaKeyColor.GREEN -> strings.chromaColorGreen
+                    ChromaKeyColor.BLUE -> strings.chromaColorBlue
+                    ChromaKeyColor.BLACK -> strings.chromaColorBlack
+                }
+            },
+            onSelect = { c -> onUpdateOverlayVideo { it.copy(chromaKeyColor = c) } }
+        )
+        ManualSliderRow(
+            label = strings.chromaSimilarityLabel,
+            valueText = "${(overlay.chromaSimilarity * 100).toInt()}%",
+            value = overlay.chromaSimilarity,
+            range = 0.12f..0.75f,
+            onChange = { sim -> onUpdateOverlayVideo { it.copy(chromaSimilarity = sim) } }
+        )
     }
 }

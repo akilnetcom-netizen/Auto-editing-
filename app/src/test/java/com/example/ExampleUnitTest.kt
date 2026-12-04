@@ -222,6 +222,13 @@ class ExampleUnitTest {
     assertEquals("Audio", en.proToolAudio)
     assertEquals("Volume", en.proToolVolume)
     assertEquals("Ducking", en.proToolFadeDuck)
+    assertEquals("Opacity", en.proToolOpacity)
+    assertEquals("Replace", en.proToolReplace)
+    assertEquals("Flip", en.proToolFlip)
+    assertTrue(bn.overlayDuckingLabel.isNotBlank())
+    assertTrue(en.overlayDuckingLabel.isNotBlank())
+    assertTrue(bn.overlayTrimLabel.isNotBlank())
+    assertTrue(en.overlayTrimLabel.isNotBlank())
     assertEquals("Next", en.nextButton)
   }
 }

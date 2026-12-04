@@ -109,6 +109,7 @@ class VideoRenderService : Service() {
                 .setRequestedVideoEncoderSettings(
                     VideoEncoderSettings.Builder()
                         .setBitrate(project.editConfig.renderProfile.videoBitrate)
+                        .setiFrameIntervalSeconds(2f)
                         .build()
                 )
                 .build()

@@ -107,6 +107,17 @@ class PipVideoGlEffect(
                 (centerV + halfH).coerceIn(0f, 1f)
             )
         }
+
+        internal fun computeTargetSourceUs(
+            presentationTimeUs: Long,
+            overlay: OverlayVideoConfig
+        ): Long {
+            val overlayStartUs = overlay.timelineStartMs.coerceAtLeast(0L) * 1000L
+            val trimStartUs = overlay.trimStartMs.coerceAtLeast(0L) * 1000L
+            val speed = overlay.speedFactor.coerceIn(0.5f, 2.0f)
+            val elapsedUs = (presentationTimeUs - overlayStartUs).coerceAtLeast(0L)
+            return trimStartUs + (elapsedUs * speed).toLong()
+        }
     }
 }
 
@@ -166,7 +177,7 @@ private class PipVideoShaderProgram(
     private var frameAvailable = false
 
     // Offline ML Kit Auto BG Remove resources (used only when overlay.autoBgRemove == true)
-    private val maskSize = 160
+    private val maskSize = if (forPreview) 128 else 144
     private var downsampleProgram: GlProgram? = null
     private var downsampleFboId = 0
     private var downsampleTexId = 0
@@ -180,11 +191,22 @@ private class PipVideoShaderProgram(
     private var maskFrameCounter = 0
     private var segmenter: Segmenter? = null
 
+    // Pre-allocated per-frame scratch buffers to avoid GC overhead over long renders
+    private val prevFbo = IntArray(1)
+    private val prevViewport = IntArray(4)
+    private val keyColorArray = floatArrayOf(
+        overlay.chromaKeyColor.r,
+        overlay.chromaKeyColor.g,
+        overlay.chromaKeyColor.b
+    )
+    private val codecBufferInfo = MediaCodec.BufferInfo()
+
+    private val trimStartUs = overlay.trimStartMs.coerceAtLeast(0L) * 1000L
     private val overlayStartUs = overlay.timelineStartMs.coerceAtLeast(0L) * 1000L
     private val overlayWindowDurUs: Long = run {
-        val srcDurMs = overlay.sourceDurationMs.coerceAtLeast(300L)
-        val availMainMs = (totalMainDurationMs - overlay.timelineStartMs).coerceAtLeast(srcDurMs)
-        srcDurMs.coerceAtMost(availMainMs).coerceAtLeast(300L) * 1000L
+        val effDurMs = overlay.effectiveDurationMs.coerceAtLeast(300L)
+        val availMainMs = (totalMainDurationMs - overlay.timelineStartMs).coerceAtLeast(effDurMs)
+        effDurMs.coerceAtMost(availMainMs).coerceAtLeast(300L) * 1000L
     }
     private val overlayEndUs = overlayStartUs + overlayWindowDurUs
 
@@ -266,6 +288,9 @@ private class PipVideoShaderProgram(
                 return
             }
             mediaExtractor.selectTrack(foundTrack)
+            if (trimStartUs > 0L) {
+                mediaExtractor.seekTo(trimStartUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            }
 
             val rawW = if (foundFormat.containsKey(MediaFormat.KEY_WIDTH)) {
                 foundFormat.getInteger(MediaFormat.KEY_WIDTH).coerceAtLeast(16)
@@ -296,8 +321,9 @@ private class PipVideoShaderProgram(
                 ovDisplayHeight = rawH
             }
 
+            val maxCap = if (forPreview) 420 else 640
             val maxSide = max(ovDisplayWidth, ovDisplayHeight).coerceAtLeast(1)
-            val scaleDown = if (maxSide > 640) 640f / maxSide.toFloat() else 1f
+            val scaleDown = if (maxSide > maxCap) maxCap.toFloat() / maxSide.toFloat() else 1f
             ov2dWidth = (ovDisplayWidth * scaleDown).roundToInt().coerceAtLeast(32)
             ov2dHeight = (ovDisplayHeight * scaleDown).roundToInt().coerceAtLeast(32)
 
@@ -354,6 +380,9 @@ private class PipVideoShaderProgram(
             decoderSurface = surf
 
             val mime = foundFormat.getString(MediaFormat.KEY_MIME) ?: "video/avc"
+            if (!forPreview && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                runCatching { foundFormat.setInteger(MediaFormat.KEY_PRIORITY, 1) }
+            }
             val mc = MediaCodec.createDecoderByType(mime).apply {
                 configure(foundFormat, surf, null, 0)
                 start()
@@ -438,8 +467,6 @@ private class PipVideoShaderProgram(
     override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
         val compProg = compositeProgram ?: return
         try {
-            val prevFbo = IntArray(1)
-            val prevViewport = IntArray(4)
             GLES20.glGetIntegerv(GLES20.GL_FRAMEBUFFER_BINDING, prevFbo, 0)
             GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, prevViewport, 0)
 
@@ -447,13 +474,13 @@ private class PipVideoShaderProgram(
                 presentationTimeUs in overlayStartUs..overlayEndUs
 
             if (inOverlayWindow) {
-                val targetLocalUs = (presentationTimeUs - overlayStartUs).coerceAtLeast(0L)
-                val updatedNewFrame = advanceDecoderTo(targetLocalUs)
+                val targetSourceUs = PipVideoGlEffect.computeTargetSourceUs(presentationTimeUs, overlay)
+                val updatedNewFrame = advanceDecoderTo(targetSourceUs)
                 if (updatedNewFrame) {
                     blitOesTo2D()
                 }
                 if (hasDecodedFrame && overlay.autoBgRemove) {
-                    val sampleInterval = if (forPreview) 3 else 1
+                    val sampleInterval = if (forPreview) 3 else 2
                     if (maskFrameCounter % sampleInterval == 0 || !hasValidMask) {
                         updateSegmentationMask()
                     }
@@ -483,18 +510,14 @@ private class PipVideoShaderProgram(
             compProg.setFloatUniform("uHasOverlay", if (showOverlay) 1f else 0f)
             compProg.setFloatsUniform("uOvRect", pipRect)
             compProg.setFloatUniform("uOpacity", overlay.opacity.coerceIn(0.05f, 1.0f))
+            compProg.setFloatUniform("uMirrorHorizontal", if (overlay.mirrorHorizontal) 1f else 0f)
             compProg.setFloatUniform("uAutoBgEnabled", if (overlay.autoBgRemove && hasValidMask) 1f else 0f)
             compProg.setFloatUniform("uChromaEnabled", if (overlay.chromaKeyEnabled) 1f else 0f)
-            compProg.setFloatsUniform(
-                "uKeyColor",
-                floatArrayOf(overlay.chromaKeyColor.r, overlay.chromaKeyColor.g, overlay.chromaKeyColor.b)
-            )
+            compProg.setFloatsUniform("uKeyColor", keyColorArray)
             compProg.setFloatUniform("uChromaSim", overlay.chromaSimilarity.coerceIn(0.05f, 0.85f))
             compProg.setFloatUniform("uChromaSmooth", overlay.chromaSmoothness.coerceIn(0.02f, 0.40f))
             compProg.bindAttributesAndUniforms()
 
-            GLES20.glClearColor(0f, 0f, 0f, 1f)
-            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             GlUtil.checkGlError()
         } catch (e: Exception) {
@@ -521,14 +544,14 @@ private class PipVideoShaderProgram(
                 return false
             }
 
-            val info = MediaCodec.BufferInfo()
-            val maxSteps = if (forPreview) 18 else 64
+            val info = codecBufferInfo
+            val maxSteps = if (forPreview) 16 else 48
             var steps = 0
             while (!outputEos && currentFramePtsUs < targetUs && steps < maxSteps) {
                 steps++
 
                 if (!inputEos) {
-                    val inIdx = mc.dequeueInputBuffer(1_500L)
+                    val inIdx = mc.dequeueInputBuffer(500L)
                     if (inIdx >= 0) {
                         val buf = mc.getInputBuffer(inIdx)
                         val sampleSize = if (buf != null) ext.readSampleData(buf, 0) else -1
@@ -543,7 +566,7 @@ private class PipVideoShaderProgram(
                     }
                 }
 
-                val outIdx = mc.dequeueOutputBuffer(info, 2_000L)
+                val outIdx = mc.dequeueOutputBuffer(info, 1_000L)
                 when {
                     outIdx >= 0 -> {
                         if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
@@ -788,6 +811,7 @@ private class PipVideoShaderProgram(
             uniform float uHasOverlay;
             uniform vec4 uOvRect;
             uniform float uOpacity;
+            uniform float uMirrorHorizontal;
             uniform float uAutoBgEnabled;
             uniform float uChromaEnabled;
             uniform vec3 uKeyColor;
@@ -816,6 +840,9 @@ private class PipVideoShaderProgram(
 
                 vec2 rectSize = max(uOvRect.zw - uOvRect.xy, vec2(0.0001));
                 vec2 ovUv = (vTexSamplingCoord - uOvRect.xy) / rectSize;
+                if (uMirrorHorizontal > 0.5) {
+                    ovUv.x = 1.0 - ovUv.x;
+                }
                 vec4 ovColor = texture2D(uOvTex, ovUv);
                 vec3 ovRgb = ovColor.rgb;
                 float alpha = uOpacity;

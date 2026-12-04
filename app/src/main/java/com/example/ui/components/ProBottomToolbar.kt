@@ -27,12 +27,15 @@ import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.Filter
+import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Tune
@@ -58,6 +61,7 @@ import com.example.ui.strings.UiStrings
 import com.example.ui.theme.ProToolbarBg
 import com.example.ui.theme.SelectionYellow
 import com.example.ui.theme.StudioOutline
+import kotlin.math.abs
 
 @Composable
 fun ProBottomToolbar(
@@ -75,6 +79,11 @@ fun ProBottomToolbar(
     onToggleSelectedAudioNoiseClean: () -> Unit,
     onDuplicateAudio: () -> Unit,
     onDeleteAudio: () -> Unit,
+    onOverlayRootClick: () -> Unit = { onTogglePanel(ProToolPanel.OVERLAY_PIP) },
+    onSplitOverlay: () -> Unit = {},
+    onFlipOverlay: () -> Unit = {},
+    onReplaceOverlay: () -> Unit = {},
+    onDeleteOverlay: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -146,7 +155,7 @@ fun ProBottomToolbar(
                             label = strings.proToolOverlay,
                             selected = activePanel == ProToolPanel.OVERLAY_PIP,
                             hasDot = project.overlayVideo != null,
-                            onClick = { onTogglePanel(ProToolPanel.OVERLAY_PIP) },
+                            onClick = onOverlayRootClick,
                             tag = "pro_tool_overlay"
                         )
                         ToolbarItemButton(
@@ -216,6 +225,82 @@ fun ProBottomToolbar(
                         )
                     }
 
+                    TimelineSelectionFocus.OVERLAY -> {
+                        val ov = project.overlayVideo
+                        ToolbarItemButton(
+                            icon = Icons.Rounded.ContentCut,
+                            label = strings.proToolSplit,
+                            selected = false,
+                            hasDot = false,
+                            onClick = onSplitOverlay,
+                            tag = "overlay_tool_split"
+                        )
+                        ToolbarItemButton(
+                            icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                            label = strings.proToolVolume,
+                            selected = activePanel == ProToolPanel.OVERLAY_VOLUME,
+                            hasDot = ov != null && !ov.muted && ov.volume > 0.02f,
+                            onClick = { onTogglePanel(ProToolPanel.OVERLAY_VOLUME) },
+                            tag = "overlay_tool_volume"
+                        )
+                        ToolbarItemButton(
+                            icon = Icons.Rounded.GraphicEq,
+                            label = strings.proToolFadeDuck,
+                            selected = activePanel == ProToolPanel.OVERLAY_DUCKING,
+                            hasDot = ov?.duckBackgroundAudio == true && ov.muted.not(),
+                            onClick = { onTogglePanel(ProToolPanel.OVERLAY_DUCKING) },
+                            tag = "overlay_tool_ducking"
+                        )
+                        ToolbarItemButton(
+                            icon = Icons.Rounded.Speed,
+                            label = strings.proToolSpeed,
+                            selected = activePanel == ProToolPanel.OVERLAY_SPEED,
+                            hasDot = ov != null && (abs(ov.speedFactor - 1f) > 0.02f || ov.trimStartMs > 0L || ov.trimEndMs < ov.sourceDurationMs),
+                            onClick = { onTogglePanel(ProToolPanel.OVERLAY_SPEED) },
+                            tag = "overlay_tool_speed"
+                        )
+                        ToolbarItemButton(
+                            icon = Icons.Rounded.PersonRemove,
+                            label = strings.proToolCutout,
+                            selected = activePanel == ProToolPanel.OVERLAY_CUTOUT,
+                            hasDot = ov?.autoBgRemove == true || ov?.chromaKeyEnabled == true,
+                            onClick = { onTogglePanel(ProToolPanel.OVERLAY_CUTOUT) },
+                            tag = "overlay_tool_cutout"
+                        )
+                        ToolbarItemButton(
+                            icon = Icons.Rounded.Opacity,
+                            label = strings.proToolOpacity,
+                            selected = activePanel == ProToolPanel.OVERLAY_OPACITY,
+                            hasDot = ov != null && ov.opacity < 0.99f,
+                            onClick = { onTogglePanel(ProToolPanel.OVERLAY_OPACITY) },
+                            tag = "overlay_tool_opacity"
+                        )
+                        ToolbarItemButton(
+                            icon = Icons.Rounded.Flip,
+                            label = strings.proToolFlip,
+                            selected = false,
+                            hasDot = ov?.mirrorHorizontal == true,
+                            onClick = onFlipOverlay,
+                            tag = "overlay_tool_flip"
+                        )
+                        ToolbarItemButton(
+                            icon = Icons.Rounded.SwapHoriz,
+                            label = strings.proToolReplace,
+                            selected = false,
+                            hasDot = false,
+                            onClick = onReplaceOverlay,
+                            tag = "overlay_tool_replace"
+                        )
+                        ToolbarItemButton(
+                            icon = Icons.Rounded.DeleteOutline,
+                            label = strings.proToolDelete,
+                            selected = false,
+                            hasDot = false,
+                            onClick = onDeleteOverlay,
+                            tag = "overlay_tool_delete"
+                        )
+                    }
+
                     TimelineSelectionFocus.AUDIO -> {
                         val audio = project.primaryAudioClip
                         ToolbarItemButton(
@@ -230,7 +315,7 @@ fun ProBottomToolbar(
                             icon = Icons.AutoMirrored.Rounded.VolumeUp,
                             label = strings.proToolVolume,
                             selected = activePanel == ProToolPanel.CLIP_VOLUME,
-                            hasDot = audio != null && kotlin.math.abs(audio.volume - 1.0f) > 0.03f,
+                            hasDot = audio != null && abs(audio.volume - 1.0f) > 0.03f,
                             onClick = { onTogglePanel(ProToolPanel.CLIP_VOLUME) },
                             tag = "audio_tool_volume"
                         )
@@ -314,7 +399,7 @@ fun ProBottomToolbar(
                             icon = Icons.Rounded.Speed,
                             label = strings.proToolSpeed,
                             selected = activePanel == ProToolPanel.CLIP_SPEED,
-                            hasDot = clip != null && (kotlin.math.abs(clip.speedFactor - 1f) > 0.02f ||
+                            hasDot = clip != null && (abs(clip.speedFactor - 1f) > 0.02f ||
                                 clip.speedCurve != com.example.data.model.SpeedCurvePreset.CONSTANT),
                             onClick = { onTogglePanel(ProToolPanel.CLIP_SPEED) },
                             tag = "video_tool_speed"

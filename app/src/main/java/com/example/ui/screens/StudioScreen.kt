@@ -178,6 +178,11 @@ fun StudioScreen(
     onDeleteSticker: (String) -> Unit,
     onUpdateBlur: ((WatermarkBlurConfig) -> WatermarkBlurConfig) -> Unit,
     onUpdateOverlayVideo: ((OverlayVideoConfig) -> OverlayVideoConfig) -> Unit,
+    onDragOverlayTimeline: (Long, Boolean) -> Unit,
+    onDragOverlayBox: (Float, Float) -> Unit,
+    onScaleOverlayBox: (Float) -> Unit,
+    onTrimOverlay: (Long, Long) -> Unit,
+    onSplitOverlay: () -> Unit,
     onRemoveOverlayVideo: () -> Unit,
     onSetExportResolution: (RenderSpeedProfile) -> Unit,
     onStartRender: () -> Unit,
@@ -317,13 +322,30 @@ fun StudioScreen(
                     }
                 )
 
-                // 2. Centered Dark Video Preview Stage
+                // 2. Centered Dark Video Preview Stage (Full height & natural aspect like InShot)
+                val previewAspect = project.editConfig.aspectRatio.ratio ?: run {
+                    val c = project.primaryClip
+                    if (c != null && c.height > 0) {
+                        (c.width.toFloat() / c.height.toFloat()).coerceIn(0.45f, 2.2f)
+                    } else {
+                        9f / 16f
+                    }
+                }
+                val showOverlayGuide = project.overlayVideo != null && (
+                    selectionFocus == TimelineSelectionFocus.OVERLAY ||
+                        activePanel in listOf(
+                            ProToolPanel.OVERLAY_PIP,
+                            ProToolPanel.OVERLAY_OPACITY,
+                            ProToolPanel.OVERLAY_CUTOUT
+                        )
+                    )
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
                         .background(Color.Black)
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     CompositionPreviewPlayer(
@@ -337,10 +359,13 @@ fun StudioScreen(
                         onUpdateBlurBox = onUpdateBlur,
                         showStickerGuide = activePanel == ProToolPanel.STICKERS_LOGO,
                         onDragSelectedSticker = onDragSelectedSticker,
+                        showOverlayGuide = showOverlayGuide,
+                        onDragOverlayBox = onDragOverlayBox,
+                        onScaleOverlayBox = onScaleOverlayBox,
                         isPlaying = isPlaying,
                         onTogglePlayPause = { isPlaying = !isPlaying },
-                        showSelectionFrame = selectionFocus != TimelineSelectionFocus.NONE,
-                        aspectRatio = 16f / 9f
+                        showSelectionFrame = selectionFocus == TimelineSelectionFocus.VIDEO,
+                        aspectRatio = previewAspect
                     )
 
                     // Bottom-Center Toggle Chevron Pill ('v' matching screenshots)
@@ -386,10 +411,15 @@ fun StudioScreen(
                     hasOverlay = project.overlayVideo != null,
                     onTogglePlayPause = { isPlaying = !isPlaying },
                     onOverlayQuickClick = {
-                        activePanel = if (activePanel == ProToolPanel.OVERLAY_PIP) {
-                            ProToolPanel.NONE
+                        if (project.overlayVideo != null) {
+                            selectionFocus = if (selectionFocus == TimelineSelectionFocus.OVERLAY) {
+                                TimelineSelectionFocus.NONE
+                            } else {
+                                TimelineSelectionFocus.OVERLAY
+                            }
+                            activePanel = ProToolPanel.NONE
                         } else {
-                            ProToolPanel.OVERLAY_PIP
+                            onPickOverlayVideo()
                         }
                     },
                     onUndo = onUndo,
@@ -419,7 +449,10 @@ fun StudioScreen(
                     onSelectAudioClip = onSelectAudioClip,
                     onDragAudioClip = onDragAudioClip,
                     onPickAudioTrack = onPickAudioForTrack,
-                    onPickOverlayVideo = { activePanel = ProToolPanel.OVERLAY_PIP }
+                    onDragOverlayTimeline = onDragOverlayTimeline,
+                    onToggleOverlayMute = {
+                        onUpdateOverlayVideo { it.copy(muted = !it.muted) }
+                    }
                 )
 
                 // 5. Slide-Above-Toolbar Contextual Tool Overlay Panel
@@ -469,7 +502,13 @@ fun StudioScreen(
                         onUpdateBlur = onUpdateBlur,
                         onPickOverlayVideo = onPickOverlayVideo,
                         onUpdateOverlayVideo = onUpdateOverlayVideo,
-                        onRemoveOverlayVideo = onRemoveOverlayVideo,
+                        onTrimOverlay = onTrimOverlay,
+                        onSplitOverlay = onSplitOverlay,
+                        onRemoveOverlayVideo = {
+                            onRemoveOverlayVideo()
+                            selectionFocus = TimelineSelectionFocus.NONE
+                            activePanel = ProToolPanel.NONE
+                        },
                         onSetExportResolution = onSetExportResolution,
                         onStartRender = onStartRender,
                         onCancelRender = onCancelRender,
@@ -480,7 +519,7 @@ fun StudioScreen(
                     )
                 }
 
-                // 6. Docked Contextual Bottom Toolbar (Switches Root / Audio / Video tools)
+                // 6. Docked Contextual Bottom Toolbar (Switches Root / Overlay / Audio / Video tools)
                 ProBottomToolbar(
                     strings = strings,
                     project = project,
@@ -510,6 +549,28 @@ fun StudioScreen(
                     onDeleteAudio = {
                         project.primaryAudioClip?.id?.let(onDeleteAudioClip)
                         selectionFocus = TimelineSelectionFocus.NONE
+                    },
+                    onOverlayRootClick = {
+                        if (project.overlayVideo != null) {
+                            selectionFocus = TimelineSelectionFocus.OVERLAY
+                            activePanel = ProToolPanel.NONE
+                        } else {
+                            activePanel = if (activePanel == ProToolPanel.OVERLAY_PIP) {
+                                ProToolPanel.NONE
+                            } else {
+                                ProToolPanel.OVERLAY_PIP
+                            }
+                        }
+                    },
+                    onSplitOverlay = onSplitOverlay,
+                    onFlipOverlay = {
+                        onUpdateOverlayVideo { it.copy(mirrorHorizontal = !it.mirrorHorizontal) }
+                    },
+                    onReplaceOverlay = onPickOverlayVideo,
+                    onDeleteOverlay = {
+                        onRemoveOverlayVideo()
+                        selectionFocus = TimelineSelectionFocus.NONE
+                        activePanel = ProToolPanel.NONE
                     }
                 )
             }

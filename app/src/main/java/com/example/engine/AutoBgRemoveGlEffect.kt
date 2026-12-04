@@ -51,7 +51,7 @@ private class AutoBgRemoveShaderProgram(
     private val forPreview: Boolean
 ) : BaseGlShaderProgram(useHdr, 1) {
 
-    private val maskSize = 160
+    private val maskSize = if (forPreview) 128 else 144
     private var downsampleProgram: GlProgram? = null
     private var compositeProgram: GlProgram? = null
     private var downsampleFboId = 0
@@ -67,6 +67,10 @@ private class AutoBgRemoveShaderProgram(
     private var maskHeight = maskSize
     private var hasValidMask = false
     private var frameCounter = 0
+
+    private val prevFbo = IntArray(1)
+    private val prevViewport = IntArray(4)
+    private val texelSizeArray = floatArrayOf(1f, 1f)
 
     private var outWidth = 1
     private var outHeight = 1
@@ -146,6 +150,8 @@ private class AutoBgRemoveShaderProgram(
     override fun configure(inputWidth: Int, inputHeight: Int): Size {
         outWidth = inputWidth.coerceAtLeast(1)
         outHeight = inputHeight.coerceAtLeast(1)
+        texelSizeArray[0] = 1f / outWidth
+        texelSizeArray[1] = 1f / outHeight
         return Size(outWidth, outHeight)
     }
 
@@ -154,12 +160,10 @@ private class AutoBgRemoveShaderProgram(
         val dsProg = downsampleProgram ?: return
         val compProg = compositeProgram ?: return
         try {
-            val prevFbo = IntArray(1)
-            val prevViewport = IntArray(4)
             GLES20.glGetIntegerv(GLES20.GL_FRAMEBUFFER_BINDING, prevFbo, 0)
             GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, prevViewport, 0)
 
-            val sampleInterval = if (forPreview) 3 else 1
+            val sampleInterval = if (forPreview) 3 else 2
             if (frameCounter % sampleInterval == 0 || !hasValidMask) {
                 updateSegmentationMask(inputTexId, dsProg)
             }
@@ -180,12 +184,10 @@ private class AutoBgRemoveShaderProgram(
             compProg.use()
             compProg.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
             compProg.setSamplerTexIdUniform("uMaskSampler", maskTexId, 1)
-            compProg.setFloatsUniform("uTexelSize", floatArrayOf(1f / outWidth, 1f / outHeight))
+            compProg.setFloatsUniform("uTexelSize", texelSizeArray)
             compProg.setFloatUniform("uMode", modeCode)
             compProg.bindAttributesAndUniforms()
 
-            GLES20.glClearColor(0f, 0f, 0f, 0f)
-            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             GlUtil.checkGlError()
         } catch (e: Exception) {

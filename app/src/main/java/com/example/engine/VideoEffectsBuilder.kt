@@ -55,6 +55,7 @@ object VideoEffectsBuilder {
         totalDurationMs: Long = 0L,
         context: Context? = null,
         includeResolutionCap: Boolean = false,
+        sourceShortSide: Int = Int.MAX_VALUE,
         forPreview: Boolean = false
     ): List<Effect> {
         val videoEffects = mutableListOf<Effect>()
@@ -69,7 +70,10 @@ object VideoEffectsBuilder {
             )
         }
 
-        if (includeResolutionCap) {
+        if (includeResolutionCap &&
+            (sourceShortSide > config.renderProfile.targetShortSide + 16 ||
+                config.aspectRatio != AspectRatioOption.ORIGINAL)
+        ) {
             videoEffects.add(Presentation.createForShortSide(config.renderProfile.targetShortSide))
         }
 

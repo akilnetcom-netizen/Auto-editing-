@@ -32,6 +32,7 @@ object CompositionBuilder {
         val config = project.editConfig
         val mainClips = project.videoClips
 
+        val sourceShortSide = mainClips.minOfOrNull { minOf(it.width, it.height) } ?: Int.MAX_VALUE
         val globalVideoEffects = VideoEffectsBuilder.buildGlobalVideoEffects(
             config = config,
             watermarkBlur = project.watermarkBlur,
@@ -42,6 +43,7 @@ object CompositionBuilder {
             totalDurationMs = project.totalVideoDurationMs,
             context = context,
             includeResolutionCap = forExport,
+            sourceShortSide = sourceShortSide,
             forPreview = !forExport
         )
 
@@ -49,7 +51,21 @@ object CompositionBuilder {
         val allClipsHaveAudio = mainClips.all { it.hasAudio }
         val includeMainAudio = !mainMuted && allClipsHaveAudio
 
+        val overlay = project.overlayVideo
+        val overlayDuckInterval = if (overlay != null && !overlay.muted && overlay.hasAudio && overlay.duckBackgroundAudio) {
+            overlay.activeTimelineInterval(project.totalVideoDurationMs)
+        } else {
+            null
+        }
+        val track0Clips = project.audioClips.filter { it.trackIndex == 0 }.sortedBy { it.timelineStartMs }
+        val track1Clips = project.audioClips.filter { it.trackIndex == 1 }.sortedBy { it.timelineStartMs }
+        val mainDuckIntervals = collectDuckIntervalsForMainAudio(project)
+        val mainDuckLevel = overlay?.duckingLevel ?: config.audioDuckingLevel
+
+        var mainClipCursorMs = 0L
         val editedVideoItems = mainClips.mapIndexed { index, clip ->
+            val clipTimelineStartMs = mainClipCursorMs
+            mainClipCursorMs += clip.effectiveDurationMs
             val safeSourceDurMs = clip.sourceDurationMs.coerceAtLeast(300L)
             val builder = MediaItem.Builder().setUri(clip.uri)
             if (project.mode == EditorMode.AUTO && mainClips.size == 1 &&
@@ -97,7 +113,16 @@ object CompositionBuilder {
                     itemAudioProcessors.add(NoiseReductionAudioProcessor(config.noiseReductionStrength))
                 }
 
-                if (abs(config.originalAudioVolume - 1f) >= 0.02f) {
+                if (mainDuckIntervals.isNotEmpty()) {
+                    itemAudioProcessors.add(
+                        DuckingVolumeAudioProcessor(
+                            baseVolume = config.originalAudioVolume,
+                            duckMultiplier = mainDuckLevel.coerceIn(0.08f, 0.9f),
+                            voiceIntervalsMs = mainDuckIntervals,
+                            clipTimelineStartMs = clipTimelineStartMs
+                        )
+                    )
+                } else if (abs(config.originalAudioVolume - 1f) >= 0.02f) {
                     itemAudioProcessors.add(VolumeAudioProcessor(config.originalAudioVolume))
                 }
             }
@@ -133,48 +158,69 @@ object CompositionBuilder {
         // and SingleInputVideoGraph always track the main timeline cleanly.
         sequences.add(mainVideoSequence)
 
-        val overlay = project.overlayVideo
-        if (overlay != null && !overlay.muted && overlay.hasAudio && project.totalVideoDurationMs > 0L) {
+        if (overlay != null && !overlay.muted && overlay.hasAudio && overlay.volume > 0.01f && project.totalVideoDurationMs > 0L) {
             val safeOverlaySourceDurMs = overlay.sourceDurationMs.coerceAtLeast(300L)
-            val maxOverlayDurMs = (project.totalVideoDurationMs - overlay.timelineStartMs)
-                .coerceIn(250L.coerceAtMost(safeOverlaySourceDurMs), safeOverlaySourceDurMs)
-            val overlayAudioItem = EditedMediaItem.Builder(
+            val safeOvTrimStart = overlay.trimStartMs.coerceIn(0L, (safeOverlaySourceDurMs - 250L).coerceAtLeast(0L))
+            val ovSpeed = overlay.speedFactor.coerceIn(0.5f, 2.0f)
+            val availTimelineMs = (project.totalVideoDurationMs - overlay.timelineStartMs).coerceAtLeast(250L)
+            val maxSourceSpanMs = (availTimelineMs * ovSpeed).toLong().coerceAtLeast(250L)
+            val safeOvTrimEnd = overlay.trimEndMs
+                .coerceAtMost(safeOvTrimStart + maxSourceSpanMs)
+                .coerceIn((safeOvTrimStart + 250L).coerceAtMost(safeOverlaySourceDurMs), safeOverlaySourceDurMs)
+
+            val ovProcessors = mutableListOf<AudioProcessor>()
+            if (config.noiseReductionEnabled) {
+                ovProcessors.add(NoiseReductionAudioProcessor(config.noiseReductionStrength))
+            }
+            if (abs(overlay.volume - 1f) >= 0.02f) {
+                ovProcessors.add(VolumeAudioProcessor(overlay.volume.coerceIn(0f, 1.5f)))
+            }
+
+            val ovItemBuilder = EditedMediaItem.Builder(
                 MediaItem.Builder()
                     .setUri(overlay.uri)
                     .setClippingConfiguration(
                         MediaItem.ClippingConfiguration.Builder()
-                            .setStartPositionMs(0L)
-                            .setEndPositionMs(maxOverlayDurMs)
+                            .setStartPositionMs(safeOvTrimStart)
+                            .setEndPositionMs(safeOvTrimEnd)
                             .build()
                     )
                     .build()
             )
                 .setDurationUs(safeOverlaySourceDurMs * 1000L)
                 .setRemoveVideo(true)
-                .build()
+                .setEffects(Effects(ovProcessors, emptyList()))
+
+            if (abs(ovSpeed - 1f) >= 0.01f) {
+                ovItemBuilder.setSpeed(object : SpeedProvider {
+                    override fun getSpeed(presentationTimeUs: Long): Float = ovSpeed
+                    override fun getNextSpeedChangeTimeUs(presentationTimeUs: Long): Long = C.TIME_UNSET
+                })
+            }
+
             val audioSeq = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
             if (overlay.timelineStartMs > 15L) {
                 audioSeq.addGap(overlay.timelineStartMs * 1000L)
             }
-            audioSeq.addItem(overlayAudioItem)
+            audioSeq.addItem(ovItemBuilder.build())
             sequences.add(audioSeq.build())
         }
 
         // Multi-track Audio Sequences (Track 0 = Music/SFX, Track 1 = Voiceover/Layer)
-        val track0Clips = project.audioClips.filter { it.trackIndex == 0 }.sortedBy { it.timelineStartMs }
-        val track1Clips = project.audioClips.filter { it.trackIndex == 1 }.sortedBy { it.timelineStartMs }
-
-        val voiceIntervalsMs = if (config.audioDuckingEnabled) {
-            track1Clips.map { it.timelineStartMs to it.timelineEndMs }
+        val musicDuckIntervalsMs = collectDuckIntervalsForMusic(project)
+        val effectiveDuckLevel = if (overlayDuckInterval != null && config.audioDuckingEnabled && track1Clips.isNotEmpty()) {
+            minOf(config.audioDuckingLevel, overlay?.duckingLevel ?: config.audioDuckingLevel)
+        } else if (overlayDuckInterval != null) {
+            overlay?.duckingLevel ?: config.audioDuckingLevel
         } else {
-            emptyList()
+            config.audioDuckingLevel
         }
 
         buildAudioSequence(
             clips = track0Clips,
             totalVideoDurationMs = project.totalVideoDurationMs,
-            voiceIntervalsForDuckingMs = voiceIntervalsMs,
-            duckMultiplier = config.audioDuckingLevel,
+            voiceIntervalsForDuckingMs = musicDuckIntervalsMs,
+            duckMultiplier = effectiveDuckLevel,
             noiseReductionStrength = config.noiseReductionStrength
         )?.let { sequences.add(it) }
 
@@ -190,6 +236,34 @@ object CompositionBuilder {
             .setEffects(Effects(emptyList(), globalVideoEffects))
             .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
             .build()
+    }
+
+    internal fun collectDuckIntervalsForMusic(project: ProjectState): List<Pair<Long, Long>> {
+        val intervals = mutableListOf<Pair<Long, Long>>()
+        if (project.editConfig.audioDuckingEnabled) {
+            project.audioClips.filter { it.trackIndex == 1 }.forEach {
+                intervals.add(it.timelineStartMs to it.timelineEndMs)
+            }
+        }
+        val ov = project.overlayVideo
+        if (ov != null && !ov.muted && ov.hasAudio && ov.duckBackgroundAudio && ov.volume > 0.01f) {
+            ov.activeTimelineInterval(project.totalVideoDurationMs)?.let { intervals.add(it) }
+        }
+        return intervals
+    }
+
+    internal fun collectDuckIntervalsForMainAudio(project: ProjectState): List<Pair<Long, Long>> {
+        val intervals = mutableListOf<Pair<Long, Long>>()
+        val ov = project.overlayVideo
+        if (ov != null && !ov.muted && ov.hasAudio && ov.duckBackgroundAudio && ov.volume > 0.01f) {
+            ov.activeTimelineInterval(project.totalVideoDurationMs)?.let { intervals.add(it) }
+        }
+        if (project.editConfig.audioDuckingEnabled) {
+            project.audioClips.filter { it.trackIndex == 1 }.forEach {
+                intervals.add(it.timelineStartMs to it.timelineEndMs)
+            }
+        }
+        return intervals
     }
 
     private fun buildSpeedCurveProvider(

@@ -256,6 +256,17 @@ interface UiStrings {
     val closeProjectLeaveBtn: String
     val pressBackAgainToExit: String
     val doneBtnLabel: String
+    val proToolOpacity: String
+    val proToolReplace: String
+    val proToolFlip: String
+    val overlayVolumeLabel: String
+    val overlayMuteLabel: String
+    val overlayDuckingLabel: String
+    val overlayDuckLevelLabel: String
+    val overlayOpacityLabel: String
+    val overlaySpeedLabel: String
+    val overlayTrimLabel: String
+    val overlayDragHint: String
 }
 
 object BengaliStrings : UiStrings {
@@ -509,6 +520,17 @@ object BengaliStrings : UiStrings {
     override val closeProjectLeaveBtn = "হোমে যান"
     override val pressBackAgainToExit = "অ্যাপ থেকে বের হতে আবার ব্যাক চাপুন"
     override val doneBtnLabel = "সম্পন্ন"
+    override val proToolOpacity = "Opacity"
+    override val proToolReplace = "Replace"
+    override val proToolFlip = "Flip"
+    override val overlayVolumeLabel = "ওভারলে অডিও ভলিউম"
+    override val overlayMuteLabel = "ওভারলে মিউট"
+    override val overlayDuckingLabel = "ওভারলে অডিও ডাকিং (ব্যাকগ্রাউন্ড ও মিউজিক কমবে)"
+    override val overlayDuckLevelLabel = "ব্যাকগ্রাউন্ড ডাকিং মাত্রা"
+    override val overlayOpacityLabel = "ওভারলে স্বচ্ছতা (Opacity)"
+    override val overlaySpeedLabel = "ওভারলে স্পিড"
+    override val overlayTrimLabel = "ওভারলে ট্রিম (শুরু - শেষ)"
+    override val overlayDragHint = "প্রিভিউতে হলুদ বক্স টেনে ওভারলে সরান ও রিসাইজ করুন"
 }
 
 object EnglishStrings : UiStrings {
@@ -762,6 +784,17 @@ object EnglishStrings : UiStrings {
     override val closeProjectLeaveBtn = "Back to Home"
     override val pressBackAgainToExit = "Press back again to exit"
     override val doneBtnLabel = "Done"
+    override val proToolOpacity = "Opacity"
+    override val proToolReplace = "Replace"
+    override val proToolFlip = "Flip"
+    override val overlayVolumeLabel = "Overlay Audio Volume"
+    override val overlayMuteLabel = "Mute Overlay"
+    override val overlayDuckingLabel = "Overlay Audio Ducking (Lower Main & Music)"
+    override val overlayDuckLevelLabel = "Background Duck Level"
+    override val overlayOpacityLabel = "Overlay Opacity"
+    override val overlaySpeedLabel = "Overlay Speed"
+    override val overlayTrimLabel = "Overlay Trim (Start - End)"
+    override val overlayDragHint = "Drag yellow box on preview to move & resize overlay"
 }
 
 fun stringsFor(language: AppLanguage): UiStrings =

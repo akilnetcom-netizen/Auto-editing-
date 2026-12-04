@@ -218,7 +218,14 @@ data class OverlayVideoConfig(
     val uri: Uri,
     val displayName: String,
     val sourceDurationMs: Long,
+    val trimStartMs: Long = 0L,
+    val trimEndMs: Long = sourceDurationMs,
     val timelineStartMs: Long = 0L,
+    val width: Int = 640,
+    val height: Int = 360,
+    val speedFactor: Float = 1.0f,
+    val volume: Float = 1.0f,
+    val mirrorHorizontal: Boolean = false,
     val scale: Float = 0.36f,
     val anchorX: Float = 0.52f,
     val anchorY: Float = 0.52f,
@@ -228,9 +235,25 @@ data class OverlayVideoConfig(
     val chromaSimilarity: Float = 0.38f,
     val chromaSmoothness: Float = 0.14f,
     val autoBgRemove: Boolean = false,
-    val muted: Boolean = true,
-    val hasAudio: Boolean = true
-)
+    val muted: Boolean = false,
+    val hasAudio: Boolean = true,
+    val duckBackgroundAudio: Boolean = true,
+    val duckingLevel: Float = 0.25f
+) {
+    val trimmedSourceDurationMs: Long
+        get() = (trimEndMs - trimStartMs).coerceAtLeast(250L)
+
+    val effectiveDurationMs: Long
+        get() = (trimmedSourceDurationMs / speedFactor.coerceIn(0.5f, 2.0f)).toLong().coerceAtLeast(250L)
+
+    fun activeTimelineInterval(totalMainDurationMs: Long): Pair<Long, Long>? {
+        if (totalMainDurationMs <= 0L) return null
+        val start = timelineStartMs.coerceIn(0L, totalMainDurationMs)
+        val end = (start + effectiveDurationMs).coerceAtMost(totalMainDurationMs)
+        if (end <= start + 100L) return null
+        return start to end
+    }
+}
 
 data class WatermarkBlurConfig(
     val enabled: Boolean = false,

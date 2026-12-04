@@ -910,7 +910,7 @@ class ClipShiftViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    // Overlay Video, Auto BG Remove & Chroma Key
+    // Overlay Video, Auto BG Remove, Chroma Key & Overlay Audio Ducking
     fun onOverlayVideoPicked(uri: Uri) {
         viewModelScope.launch {
             val info = VideoMetadataInspector.inspectUri(appContext, uri)
@@ -918,8 +918,14 @@ class ClipShiftViewModel(application: Application) : AndroidViewModel(applicatio
                 uri = info.uri,
                 displayName = info.displayName,
                 sourceDurationMs = info.durationMs,
+                trimStartMs = 0L,
+                trimEndMs = info.durationMs,
                 timelineStartMs = _playheadPositionMs.value,
-                hasAudio = info.hasAudio
+                width = info.width,
+                height = info.height,
+                hasAudio = info.hasAudio,
+                muted = false,
+                duckBackgroundAudio = true
             )
             commitProjectChange { cur -> cur.copy(overlayVideo = overlay) }
         }
@@ -929,6 +935,67 @@ class ClipShiftViewModel(application: Application) : AndroidViewModel(applicatio
         commitProjectChange { cur ->
             val current = cur.overlayVideo ?: return@commitProjectChange cur
             cur.copy(overlayVideo = transform(current))
+        }
+    }
+
+    fun moveOverlayTimelineOffset(newStartMs: Long, recordUndo: Boolean = true) {
+        val maxStart = (_projectState.value.totalVideoDurationMs - 250L).coerceAtLeast(0L)
+        commitProjectChange(recordUndo = recordUndo) { cur ->
+            val ov = cur.overlayVideo ?: return@commitProjectChange cur
+            cur.copy(overlayVideo = ov.copy(timelineStartMs = newStartMs.coerceIn(0L, maxStart)))
+        }
+    }
+
+    fun dragOverlayPreviewPosition(dxNdc: Float, dyNdc: Float) {
+        commitProjectChange(recordUndo = false) { cur ->
+            val ov = cur.overlayVideo ?: return@commitProjectChange cur
+            cur.copy(
+                overlayVideo = ov.copy(
+                    anchorX = (ov.anchorX + dxNdc).coerceIn(-0.92f, 0.92f),
+                    anchorY = (ov.anchorY + dyNdc).coerceIn(-0.92f, 0.92f)
+                )
+            )
+        }
+    }
+
+    fun scaleOverlayPreview(scaleFactorDelta: Float) {
+        commitProjectChange(recordUndo = false) { cur ->
+            val ov = cur.overlayVideo ?: return@commitProjectChange cur
+            cur.copy(
+                overlayVideo = ov.copy(
+                    scale = (ov.scale * scaleFactorDelta).coerceIn(0.16f, 0.95f)
+                )
+            )
+        }
+    }
+
+    fun trimOverlayVideo(newTrimStartMs: Long, newTrimEndMs: Long) {
+        commitProjectChange { cur ->
+            val ov = cur.overlayVideo ?: return@commitProjectChange cur
+            val safeSourceDur = ov.sourceDurationMs.coerceAtLeast(300L)
+            val safeStart = newTrimStartMs.coerceIn(0L, (safeSourceDur - 250L).coerceAtLeast(0L))
+            val safeEnd = newTrimEndMs.coerceIn((safeStart + 250L).coerceAtMost(safeSourceDur), safeSourceDur)
+            cur.copy(overlayVideo = ov.copy(trimStartMs = safeStart, trimEndMs = safeEnd))
+        }
+    }
+
+    fun splitOverlayAtPlayhead() {
+        val state = _projectState.value
+        val ov = state.overlayVideo ?: return
+        val playhead = _playheadPositionMs.value
+        val ovStart = ov.timelineStartMs
+        val ovEnd = ovStart + ov.effectiveDurationMs
+        if (ov.trimmedSourceDurationMs < 600L) return
+
+        val splitSourceMs = if (playhead in (ovStart + 250L)..(ovEnd - 250L)) {
+            ov.trimStartMs + ((playhead - ovStart) * ov.speedFactor).toLong()
+        } else {
+            ov.trimStartMs + ov.trimmedSourceDurationMs / 2L
+        }
+        val safeEnd = splitSourceMs.coerceIn(ov.trimStartMs + 250L, ov.trimEndMs)
+        commitProjectChange { cur ->
+            val current = cur.overlayVideo ?: return@commitProjectChange cur
+            cur.copy(overlayVideo = current.copy(trimEndMs = safeEnd))
         }
     }
 

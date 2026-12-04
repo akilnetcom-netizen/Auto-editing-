@@ -81,7 +81,8 @@ import kotlin.math.roundToInt
 enum class TimelineSelectionFocus {
     NONE,
     VIDEO,
-    AUDIO
+    AUDIO,
+    OVERLAY
 }
 
 @Composable
@@ -98,7 +99,8 @@ fun TimelineEditorPanel(
     onSelectAudioClip: (String) -> Unit,
     onDragAudioClip: (String, Long, Boolean) -> Unit,
     onPickAudioTrack: (Int) -> Unit,
-    onPickOverlayVideo: () -> Unit,
+    onDragOverlayTimeline: (Long, Boolean) -> Unit = { _, _ -> },
+    onToggleOverlayMute: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val totalMs = project.totalVideoDurationMs.coerceAtLeast(1000L)
@@ -111,6 +113,7 @@ fun TimelineEditorPanel(
 
     val track0Clips = remember(project.audioClips) { project.audioClips.filter { it.trackIndex == 0 } }
     val track1Clips = remember(project.audioClips) { project.audioClips.filter { it.trackIndex == 1 } }
+    val overlay = project.overlayVideo
 
     // Sync programmatic playback -> scroll position
     LaunchedEffect(playheadMs, pxPerSecPx) {
@@ -133,23 +136,26 @@ fun TimelineEditorPanel(
             }
     }
 
-    val trackLaneHeight = 36.dp
-    val videoLaneHeight = 52.dp
+    val overlayLaneHeight = 36.dp
+    val trackLaneHeight = 32.dp
+    val videoLaneHeight = 48.dp
     val laneSpacing = 4.dp
+    val overlayTotalHeight = if (overlay != null) overlayLaneHeight + laneSpacing else 0.dp
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(ProBackground)
-            .padding(vertical = 4.dp)
+            .padding(vertical = 3.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(
-                    trackLaneHeight + laneSpacing +
+                    overlayTotalHeight +
                         trackLaneHeight + laneSpacing +
-                        videoLaneHeight + 18.dp
+                        trackLaneHeight + laneSpacing +
+                        videoLaneHeight + 16.dp
                 )
         ) {
             // Fixed Left Track Speaker / Channel Rail (~44dp)
@@ -158,10 +164,36 @@ fun TimelineEditorPanel(
                     .width(44.dp)
                     .fillMaxHeight()
                     .background(ProTrackRailBg)
-                    .padding(top = 12.dp, bottom = 6.dp),
+                    .padding(top = 12.dp, bottom = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(laneSpacing),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                if (overlay != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(overlayLaneHeight)
+                            .clickable { onToggleOverlayMute() }
+                            .testTag("rail_overlay_track"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (overlay.muted || overlay.volume <= 0.01f) {
+                                Icons.AutoMirrored.Rounded.VolumeOff
+                            } else {
+                                Icons.Rounded.Layers
+                            },
+                            contentDescription = strings.timelineOverlayTrack,
+                            tint = if (selectionFocus == TimelineSelectionFocus.OVERLAY) {
+                                SelectionYellow
+                            } else {
+                                AmberGold.copy(alpha = 0.85f)
+                            },
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
                 val t0Muted = track0Clips.isNotEmpty() && track0Clips.all { it.volume <= 0.01f }
                 Box(
                     modifier = Modifier
@@ -232,7 +264,7 @@ fun TimelineEditorPanel(
                             .width(timelineSpanDp + 72.dp),
                         verticalArrangement = Arrangement.spacedBy(laneSpacing)
                     ) {
-                        // Subtle Time Ruler Row (e.g. 0s, 10s, 20s)
+                        // Subtle Time Ruler Row (e.g. 10s, 20s)
                         TimeTicksRow(
                             totalMs = totalMs,
                             pxPerSecDp = pxPerSecDp,
@@ -240,6 +272,22 @@ fun TimelineEditorPanel(
                                 .fillMaxWidth()
                                 .height(10.dp)
                         )
+
+                        // Dedicated PiP / Overlay Track ABOVE Audio Tracks (InShot Layout)
+                        if (overlay != null) {
+                            ProOverlayTimelineLane(
+                                overlay = overlay,
+                                isSelected = selectionFocus == TimelineSelectionFocus.OVERLAY,
+                                pxPerSecDp = pxPerSecDp,
+                                pxPerSecPx = pxPerSecPx,
+                                totalDurationMs = totalMs,
+                                laneHeight = overlayLaneHeight,
+                                onSelectOverlay = {
+                                    onSelectionFocusChange(TimelineSelectionFocus.OVERLAY)
+                                },
+                                onDragOverlay = onDragOverlayTimeline
+                            )
+                        }
 
                         // Audio Track 0 (Purple Waveform Lane)
                         ProAudioLane(
@@ -356,41 +404,143 @@ fun TimelineEditorPanel(
                 )
             }
         }
+    }
+}
 
-        // Compact PiP Indicator Pill Only When An Overlay Video Exists
-        val overlay = project.overlayVideo
-        if (overlay != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 2.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF191C24))
-                    .clickable(onClick = onPickOverlayVideo)
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(Icons.Rounded.Layers, contentDescription = null, tint = AmberGold, modifier = Modifier.size(13.dp))
-                    Text(
-                        text = "${overlay.displayName}${if (overlay.chromaKeyEnabled) " • Chroma" else ""}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AmberGold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+@Composable
+private fun ProOverlayTimelineLane(
+    overlay: com.example.data.model.OverlayVideoConfig,
+    isSelected: Boolean,
+    pxPerSecDp: Dp,
+    pxPerSecPx: Float,
+    totalDurationMs: Long,
+    laneHeight: Dp,
+    onSelectOverlay: () -> Unit,
+    onDragOverlay: (Long, Boolean) -> Unit
+) {
+    val context = LocalContext.current
+    val xOffsetDp = ((overlay.timelineStartMs / 1000f) * pxPerSecDp.value).dp
+    val clipWidthDp = ((overlay.effectiveDurationMs / 1000f) * pxPerSecDp.value).dp.coerceAtLeast(64.dp)
+    val frameCount = ((clipWidthDp.value / 34f).roundToInt()).coerceIn(2, 10)
+
+    var frames by remember(overlay.uri, overlay.trimStartMs, overlay.trimEndMs) {
+        mutableStateOf<List<Bitmap>>(emptyList())
+    }
+    LaunchedEffect(overlay.uri, overlay.trimStartMs, overlay.trimEndMs, frameCount) {
+        frames = VideoMetadataInspector.extractThumbnailStrip(
+            context = context,
+            uri = overlay.uri,
+            trimStartMs = overlay.trimStartMs,
+            trimEndMs = overlay.trimEndMs,
+            frameCount = frameCount
+        )
+    }
+
+    val latestStartMs by rememberUpdatedState(overlay.timelineStartMs)
+    var dragAccumPx by remember(overlay.uri) { mutableFloatStateOf(0f) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(laneHeight)
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color(0xFF101218))
+    ) {
+        Row(
+            modifier = Modifier
+                .offset(x = xOffsetDp)
+                .width(clipWidthDp)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(7.dp))
+                .background(Color(0xFF1E222E))
+                .border(
+                    width = if (isSelected) 2.dp else 1.dp,
+                    color = if (isSelected) SelectionYellow else AmberGold.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(7.dp)
+                )
+                .clickable(onClick = onSelectOverlay)
+                .pointerInput(overlay.uri, totalDurationMs, pxPerSecPx) {
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            dragAccumPx = 0f
+                            onSelectOverlay()
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            dragAccumPx += dragAmount
+                            val deltaMs = ((dragAccumPx / pxPerSecPx) * 1000f).toLong()
+                            if (abs(deltaMs) >= 80L) {
+                                onDragOverlay((latestStartMs + deltaMs).coerceAtLeast(0L), false)
+                                dragAccumPx = 0f
+                            }
+                        },
+                        onDragEnd = {
+                            onDragOverlay(latestStartMs, true)
+                        }
                     )
                 }
-                Text(
-                    text = "${(overlay.scale * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = AmberGold
-                )
+                .testTag("timeline_overlay_clip")
+        ) {
+            if (isSelected) {
+                OverlaySelectionHandle()
+            }
+
+            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                if (frames.isNotEmpty()) {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        frames.forEach { bmp ->
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0xFF262A36)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = overlay.displayName,
+                            fontSize = 10.sp,
+                            color = SelectionYellow,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            if (isSelected) {
+                OverlaySelectionHandle()
             }
         }
+    }
+}
+
+@Composable
+private fun OverlaySelectionHandle() {
+    Box(
+        modifier = Modifier
+            .width(12.dp)
+            .fillMaxHeight()
+            .background(SelectionYellow),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .width(2.dp)
+                .height(14.dp)
+                .clip(RoundedCornerShape(1.dp))
+                .background(Color.Black)
+        )
     }
 }
 

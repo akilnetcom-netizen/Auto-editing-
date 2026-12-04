@@ -12,11 +12,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -79,11 +81,14 @@ fun CompositionPreviewPlayer(
     onUpdateBlurBox: ((WatermarkBlurConfig) -> WatermarkBlurConfig) -> Unit,
     showStickerGuide: Boolean = false,
     onDragSelectedSticker: (Float, Float) -> Unit = { _, _ -> },
+    showOverlayGuide: Boolean = false,
+    onDragOverlayBox: (Float, Float) -> Unit = { _, _ -> },
+    onScaleOverlayBox: (Float) -> Unit = { _ -> },
     isPlaying: Boolean = true,
     onTogglePlayPause: (() -> Unit)? = null,
     showSelectionFrame: Boolean = false,
     modifier: Modifier = Modifier,
-    aspectRatio: Float = 16f / 9f
+    aspectRatio: Float = 9f / 16f
 ) {
     val context = LocalContext.current
     val latestOnPos by rememberUpdatedState(onPositionChanged)
@@ -300,128 +305,190 @@ fun CompositionPreviewPlayer(
     }
 
     BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .aspectRatio(aspectRatio)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color.Black)
-            .border(
-                width = if (showSelectionFrame) 1.5.dp else 0.dp,
-                color = if (showSelectionFrame) SelectionYellow else Color.Transparent,
-                shape = RoundedCornerShape(10.dp)
-            )
-            .clickable(enabled = onTogglePlayPause != null) { onTogglePlayPause?.invoke() }
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
     ) {
-        val boxWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
-        val boxHeightPx = with(LocalDensity.current) { maxHeight.toPx() }
-
-        if (isRendering) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                CircularProgressIndicator(color = ElectricMint, modifier = Modifier.size(32.dp))
-                Text(
-                    text = "Hardware encoding in progress…",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.padding(top = 10.dp)
-                )
-            }
-        } else if (player != null) {
-            AndroidView(
-                factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        this.player = player
-                        useController = false
-                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                        setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                        layoutParams = FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT
-                        )
-                    }
-                },
-                update = { view ->
-                    if (view.player !== player) {
-                        view.player = player
-                    }
-                },
-                modifier = Modifier.fillMaxSize()
-            )
+        val safeAspect = aspectRatio.coerceIn(0.45f, 2.2f)
+        val containerAspect = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else 1f
+        val canvasSizeModifier = if (containerAspect > safeAspect) {
+            Modifier.fillMaxHeight().aspectRatio(safeAspect)
+        } else {
+            Modifier.fillMaxWidth().aspectRatio(safeAspect)
         }
 
-        // Draggable Watermark Blur Guide Box when Blur tool is enabled
-        val blur = project.watermarkBlur
-        if (!isRendering && showBlurGuide && blur.enabled && boxWidthPx > 0f && boxHeightPx > 0f) {
-            val wDp = maxWidth * blur.boxWidth
-            val hDp = maxHeight * blur.boxHeight
-            val offsetX = (blur.centerX - blur.boxWidth / 2f) * boxWidthPx
-            val offsetY = (blur.centerY - blur.boxHeight / 2f) * boxHeightPx
+        BoxWithConstraints(
+            modifier = canvasSizeModifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.Black)
+                .border(
+                    width = if (showSelectionFrame) 1.5.dp else 0.dp,
+                    color = if (showSelectionFrame) SelectionYellow else Color.Transparent,
+                    shape = RoundedCornerShape(10.dp)
+                )
+                .clickable(enabled = onTogglePlayPause != null) { onTogglePlayPause?.invoke() }
+        ) {
+            val boxWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
+            val boxHeightPx = with(LocalDensity.current) { maxHeight.toPx() }
 
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
-                    .size(width = wDp, height = hDp)
-                    .background(WarmCoral.copy(alpha = 0.22f), RoundedCornerShape(6.dp))
-                    .border(1.5.dp, WarmCoral, RoundedCornerShape(6.dp))
-                    .pointerInput(Unit) {
-                        detectDragGestures { change, dragAmount ->
-                            change.consume()
-                            val dxNorm = dragAmount.x / boxWidthPx
-                            val dyNorm = dragAmount.y / boxHeightPx
-                            onUpdateBlurBox { cur ->
-                                cur.copy(
-                                    centerX = (cur.centerX + dxNorm).coerceIn(0.08f, 0.92f),
-                                    centerY = (cur.centerY + dyNorm).coerceIn(0.08f, 0.92f)
-                                )
+            if (isRendering) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    CircularProgressIndicator(color = ElectricMint, modifier = Modifier.size(32.dp))
+                    Text(
+                        text = "Hardware encoding in progress…",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.padding(top = 10.dp)
+                    )
+                }
+            } else if (player != null) {
+                AndroidView(
+                    factory = { ctx ->
+                        PlayerView(ctx).apply {
+                            this.player = player
+                            useController = false
+                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                            layoutParams = FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                        }
+                    },
+                    update = { view ->
+                        if (view.player !== player) {
+                            view.player = player
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            // Interactive Yellow Selection Frame around PiP Overlay (matching InShot reference)
+            val overlay = project.overlayVideo
+            if (!isRendering && showOverlayGuide && overlay != null && boxWidthPx > 0f && boxHeightPx > 0f) {
+                val rect = com.example.engine.PipVideoGlEffect.computePipUvRect(
+                    mainWidth = boxWidthPx.roundToInt().coerceAtLeast(1),
+                    mainHeight = boxHeightPx.roundToInt().coerceAtLeast(1),
+                    ovDisplayWidth = overlay.width,
+                    ovDisplayHeight = overlay.height,
+                    scale = overlay.scale,
+                    anchorX = overlay.anchorX,
+                    anchorY = overlay.anchorY
+                )
+                val ovW = ((rect[2] - rect[0]) * maxWidth.value).dp
+                val ovH = ((rect[3] - rect[1]) * maxHeight.value).dp
+                val ovLeftPx = rect[0] * boxWidthPx
+                val ovTopPx = (1f - rect[3]) * boxHeightPx
+
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(ovLeftPx.roundToInt(), ovTopPx.roundToInt()) }
+                        .size(width = ovW, height = ovH)
+                        .border(2.dp, SelectionYellow, RoundedCornerShape(3.dp))
+                        .pointerInput(overlay.uri) {
+                            detectDragGestures { change, dragAmount ->
+                                change.consume()
+                                val dxNdc = (dragAmount.x / boxWidthPx) * 2f
+                                val dyNdc = -(dragAmount.y / boxHeightPx) * 2f
+                                onDragOverlayBox(dxNdc, dyNdc)
                             }
                         }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "BLUR",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White
-                )
+                ) {
+                    // Bottom-Right Resize Knob
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .offset(x = 6.dp, y = 6.dp)
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(SelectionYellow)
+                            .border(1.5.dp, Color.Black, CircleShape)
+                            .pointerInput(overlay.uri) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    val delta = (dragAmount.x + dragAmount.y) / boxWidthPx.coerceAtLeast(1f)
+                                    onScaleOverlayBox(1f + delta * 1.9f)
+                                }
+                            }
+                    )
+                }
             }
-        }
 
-        // Draggable Sticker Placement Guide Box when Sticker tab is active
-        val activeSticker = project.primarySticker
-        if (!isRendering && showStickerGuide && activeSticker != null && boxWidthPx > 0f && boxHeightPx > 0f) {
-            val guideW = maxWidth * (activeSticker.scale * 0.6f).coerceIn(0.16f, 0.45f)
-            val guideH = maxHeight * (activeSticker.scale * 0.45f).coerceIn(0.14f, 0.35f)
-            val centerNormX = (activeSticker.anchorX + 1f) * 0.5f
-            val centerNormY = (1f - activeSticker.anchorY) * 0.5f
-            val offsetX = centerNormX * boxWidthPx - with(LocalDensity.current) { guideW.toPx() } / 2f
-            val offsetY = centerNormY * boxHeightPx - with(LocalDensity.current) { guideH.toPx() } / 2f
+            // Draggable Watermark Blur Guide Box when Blur tool is enabled
+            val blur = project.watermarkBlur
+            if (!isRendering && showBlurGuide && blur.enabled && boxWidthPx > 0f && boxHeightPx > 0f) {
+                val wDp = maxWidth * blur.boxWidth
+                val hDp = maxHeight * blur.boxHeight
+                val offsetX = (blur.centerX - blur.boxWidth / 2f) * boxWidthPx
+                val offsetY = (blur.centerY - blur.boxHeight / 2f) * boxHeightPx
 
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
-                    .size(width = guideW, height = guideH)
-                    .background(ElectricMint.copy(alpha = 0.20f), RoundedCornerShape(8.dp))
-                    .border(1.5.dp, ElectricMint, RoundedCornerShape(8.dp))
-                    .pointerInput(activeSticker.id) {
-                        detectDragGestures { change, dragAmount ->
-                            change.consume()
-                            val dxNdc = (dragAmount.x / boxWidthPx) * 2f
-                            val dyNdc = -(dragAmount.y / boxHeightPx) * 2f
-                            onDragSelectedSticker(dxNdc, dyNdc)
-                        }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "DRAG",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White
-                )
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
+                        .size(width = wDp, height = hDp)
+                        .background(WarmCoral.copy(alpha = 0.22f), RoundedCornerShape(6.dp))
+                        .border(1.5.dp, WarmCoral, RoundedCornerShape(6.dp))
+                        .pointerInput(Unit) {
+                            detectDragGestures { change, dragAmount ->
+                                change.consume()
+                                val dxNorm = dragAmount.x / boxWidthPx
+                                val dyNorm = dragAmount.y / boxHeightPx
+                                onUpdateBlurBox { cur ->
+                                    cur.copy(
+                                        centerX = (cur.centerX + dxNorm).coerceIn(0.08f, 0.92f),
+                                        centerY = (cur.centerY + dyNorm).coerceIn(0.08f, 0.92f)
+                                    )
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "BLUR",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White
+                    )
+                }
+            }
+
+            // Draggable Sticker Placement Guide Box when Sticker tab is active
+            val activeSticker = project.primarySticker
+            if (!isRendering && showStickerGuide && activeSticker != null && boxWidthPx > 0f && boxHeightPx > 0f) {
+                val guideW = maxWidth * (activeSticker.scale * 0.6f).coerceIn(0.16f, 0.45f)
+                val guideH = maxHeight * (activeSticker.scale * 0.45f).coerceIn(0.14f, 0.35f)
+                val centerNormX = (activeSticker.anchorX + 1f) * 0.5f
+                val centerNormY = (1f - activeSticker.anchorY) * 0.5f
+                val offsetX = centerNormX * boxWidthPx - with(LocalDensity.current) { guideW.toPx() } / 2f
+                val offsetY = centerNormY * boxHeightPx - with(LocalDensity.current) { guideH.toPx() } / 2f
+
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
+                        .size(width = guideW, height = guideH)
+                        .background(ElectricMint.copy(alpha = 0.20f), RoundedCornerShape(8.dp))
+                        .border(1.5.dp, ElectricMint, RoundedCornerShape(8.dp))
+                        .pointerInput(activeSticker.id) {
+                            detectDragGestures { change, dragAmount ->
+                                change.consume()
+                                val dxNdc = (dragAmount.x / boxWidthPx) * 2f
+                                val dyNdc = -(dragAmount.y / boxHeightPx) * 2f
+                                onDragSelectedSticker(dxNdc, dyNdc)
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "DRAG",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White
+                    )
+                }
             }
         }
     }
