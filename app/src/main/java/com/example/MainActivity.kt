@@ -3,10 +3,11 @@ package com.example
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -44,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -60,9 +62,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.example.data.model.RenderState
 import com.example.ui.ClipShiftViewModel
-import com.example.ui.components.FacebookPagePickerDialog
 import com.example.ui.components.StudioHeader
 import com.example.ui.screens.ExportsScreen
 import com.example.ui.screens.PlayerScreen
@@ -71,11 +71,9 @@ import com.example.ui.strings.stringsFor
 import com.example.ui.theme.ClipShiftTheme
 import com.example.ui.theme.ElectricMint
 import com.example.ui.theme.ElectricMintContainer
+import com.example.ui.theme.ProBackground
 import com.example.ui.theme.StudioBackground
 import com.example.ui.theme.StudioSurface
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 object NavRoutes {
     const val STUDIO = "studio"
@@ -85,35 +83,19 @@ object NavRoutes {
 }
 
 class MainActivity : ComponentActivity() {
-
-    private val _pendingOAuthUri = MutableStateFlow<Uri?>(null)
-    private val pendingOAuthUri: StateFlow<Uri?> = _pendingOAuthUri.asStateFlow()
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        _pendingOAuthUri.value = intent?.data
         enableEdgeToEdge()
         setContent {
             ClipShiftTheme {
-                ClipShiftApp(
-                    pendingOAuthUriFlow = pendingOAuthUri,
-                    onConsumeOAuthUri = { _pendingOAuthUri.value = null }
-                )
+                ClipShiftApp()
             }
         }
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        _pendingOAuthUri.value = intent.data
     }
 }
 
 @Composable
 fun ClipShiftApp(
-    pendingOAuthUriFlow: StateFlow<Uri?>,
-    onConsumeOAuthUri: () -> Unit,
     viewModel: ClipShiftViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -132,26 +114,7 @@ fun ClipShiftApp(
     val onlineSfxState by viewModel.onlineSfxState.collectAsStateWithLifecycle()
     val downloadingAssetId by viewModel.downloadingAssetId.collectAsStateWithLifecycle()
     val renderedClips by viewModel.renderedClips.collectAsStateWithLifecycle()
-    val autoPublishSettings by viewModel.autoPublishSettings.collectAsStateWithLifecycle()
-    val uploadJobs by viewModel.uploadJobs.collectAsStateWithLifecycle()
-    val pendingFacebookPages by viewModel.pendingFacebookPages.collectAsStateWithLifecycle()
-    val pendingOAuthUri by pendingOAuthUriFlow.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
-
-    LaunchedEffect(pendingOAuthUri) {
-        val uri = pendingOAuthUri
-        if (uri != null) {
-            viewModel.handleOAuthRedirectUri(uri)
-            onConsumeOAuthUri()
-        }
-    }
-
-    LaunchedEffect(renderState) {
-        val done = renderState as? RenderState.Completed
-        if (done != null) {
-            viewModel.maybeAutoQuickSendOnRenderComplete(done.clip)
-        }
-    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(snackbarMessage) {
@@ -265,13 +228,38 @@ fun ClipShiftApp(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: NavRoutes.STUDIO
-    val showTopLevelNav = currentRoute == NavRoutes.STUDIO || currentRoute == NavRoutes.EXPORTS
+    val isEditingActiveProject = currentRoute == NavRoutes.STUDIO && projectState.videoClips.isNotEmpty()
+    val showTopLevelNav = (currentRoute == NavRoutes.STUDIO || currentRoute == NavRoutes.EXPORTS) &&
+        !isEditingActiveProject
+
+    // Safe Back Navigation on Exports tab -> return to Studio instead of closing app
+    BackHandler(enabled = currentRoute == NavRoutes.EXPORTS) {
+        navController.navigate(NavRoutes.STUDIO) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    // Double-Back Guard on Studio Home Screen so accidental single Back never kicks user out
+    var lastHomeBackMs by remember { mutableLongStateOf(0L) }
+    BackHandler(enabled = currentRoute == NavRoutes.STUDIO && projectState.videoClips.isEmpty()) {
+        val now = System.currentTimeMillis()
+        if (now - lastHomeBackMs <= 2200L) {
+            (context as? ComponentActivity)?.finish()
+        } else {
+            lastHomeBackMs = now
+            Toast.makeText(context, strings.pressBackAgainToExit, Toast.LENGTH_SHORT).show()
+        }
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavigationRail = maxWidth >= 700.dp
 
         Scaffold(
-            containerColor = StudioBackground,
+            containerColor = if (isEditingActiveProject) ProBackground else StudioBackground,
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
@@ -439,22 +427,16 @@ fun ClipShiftApp(
                                 playheadMs = playheadMs,
                                 isInspecting = isInspecting,
                                 previewWithEffects = previewWithEffects,
+                                canUndo = canUndo,
+                                canRedo = canRedo,
                                 renderState = renderState,
                                 voiceState = voiceState,
                                 onlineStickersState = onlineStickersState,
                                 onlineSfxState = onlineSfxState,
                                 downloadingAssetId = downloadingAssetId,
-                                autoPublishSettings = autoPublishSettings,
-                                uploadJobs = uploadJobs,
-                                onToggleQuickSendYouTube = viewModel::setQuickSendYouTubeApp,
-                                onToggleQuickSendFacebook = viewModel::setQuickSendFacebookApp,
-                                onConnectYouTube = viewModel::connectYouTube,
-                                onConnectFacebook = viewModel::connectFacebook,
-                                onDisconnectYouTube = viewModel::disconnectYouTube,
-                                onDisconnectFacebook = viewModel::disconnectFacebook,
-                                onUpdateAutoPublish = viewModel::updateAutoPublishSettings,
-                                onDismissUploadJobs = viewModel::dismissCompletedUploadJobs,
-                                onDirectPublishClip = viewModel::publishClipDirectly,
+                                onUndo = viewModel::undo,
+                                onRedo = viewModel::redo,
+                                onCloseProjectToHome = viewModel::closeProjectToHome,
                                 onSetEditorMode = viewModel::setEditorMode,
                                 onPickNewProjectVideos = {
                                     newProjectVideoPicker.launch(
@@ -503,12 +485,15 @@ fun ClipShiftApp(
                                 onUpdatePlayhead = viewModel::updatePlayhead,
                                 onSelectVideoClip = viewModel::selectVideoClip,
                                 onSplitClip = viewModel::splitClipAtPlayhead,
+                                onDuplicateVideoClip = viewModel::duplicateSelectedVideoClip,
                                 onTrimClip = viewModel::trimSelectedVideoClip,
                                 onSetClipSpeed = viewModel::setSelectedVideoSpeed,
                                 onSetClipSpeedCurve = viewModel::setSelectedVideoSpeedCurve,
                                 onSetTransition = viewModel::setClipTransition,
                                 onDeleteVideoClip = viewModel::deleteSelectedVideoClip,
                                 onSelectAudioClip = viewModel::selectAudioClip,
+                                onSplitAudioClip = viewModel::splitSelectedAudioAtPlayhead,
+                                onDuplicateAudioClip = viewModel::duplicateSelectedAudioClip,
                                 onDragAudioClip = viewModel::moveAudioClipTimelineOffset,
                                 onToggleAudioTrack = viewModel::toggleAudioClipTrack,
                                 onToggleAudioNoiseClean = viewModel::toggleAudioNoiseReduction,
@@ -554,15 +539,11 @@ fun ClipShiftApp(
                             ExportsScreen(
                                 strings = strings,
                                 clips = renderedClips,
-                                autoPublishSettings = autoPublishSettings,
-                                uploadJobs = uploadJobs,
                                 onPlayClip = { clip ->
                                     navController.navigate(NavRoutes.playerRoute(clip.id))
                                 },
                                 onSaveToGallery = viewModel::saveClipToGallery,
                                 onShareClip = viewModel::shareClip,
-                                onDirectPublishClip = viewModel::publishClipDirectly,
-                                onDismissUploadJobs = viewModel::dismissCompletedUploadJobs,
                                 onDeleteClip = viewModel::deleteClip
                             )
                         }
@@ -590,15 +571,6 @@ fun ClipShiftApp(
                     }
                 }
             }
-        }
-
-        if (pendingFacebookPages.isNotEmpty()) {
-            FacebookPagePickerDialog(
-                strings = strings,
-                pages = pendingFacebookPages,
-                onSelectPage = viewModel::selectFacebookPage,
-                onDismiss = viewModel::dismissFacebookPagePicker
-            )
         }
     }
 }

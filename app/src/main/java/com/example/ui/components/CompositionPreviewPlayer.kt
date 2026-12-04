@@ -5,6 +5,7 @@ import android.widget.FrameLayout
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,7 +45,6 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.effect.MultipleInputVideoGraph
 import androidx.media3.effect.SingleInputVideoGraph
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.transformer.Composition
@@ -59,6 +59,7 @@ import com.example.data.model.WatermarkBlurConfig
 import com.example.engine.CompositionBuilder
 import com.example.engine.VideoEffectsBuilder
 import com.example.ui.theme.ElectricMint
+import com.example.ui.theme.SelectionYellow
 import com.example.ui.theme.WarmCoral
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -78,6 +79,9 @@ fun CompositionPreviewPlayer(
     onUpdateBlurBox: ((WatermarkBlurConfig) -> WatermarkBlurConfig) -> Unit,
     showStickerGuide: Boolean = false,
     onDragSelectedSticker: (Float, Float) -> Unit = { _, _ -> },
+    isPlaying: Boolean = true,
+    onTogglePlayPause: (() -> Unit)? = null,
+    showSelectionFrame: Boolean = false,
     modifier: Modifier = Modifier,
     aspectRatio: Float = 16f / 9f
 ) {
@@ -90,19 +94,18 @@ fun CompositionPreviewPlayer(
     var pendingComposition by remember { mutableStateOf<Composition?>(null) }
     var compRevision by remember { mutableIntStateOf(0) }
 
+    val overlayNeedsAudio = project.overlayVideo?.let { !it.muted && it.hasAudio } == true
     val needsCompositionPlayer = applyEffects && !previewFallbackRaw && project.videoClips.isNotEmpty() && (
         project.videoClips.size > 1 ||
             project.audioClips.isNotEmpty() ||
-            project.overlayVideo != null ||
+            overlayNeedsAudio ||
             (project.mode == EditorMode.MANUAL && project.videoClips.any { it.speedCurve != SpeedCurvePreset.CONSTANT })
         )
-
-    val hasOverlayVideo = project.overlayVideo != null && needsCompositionPlayer
 
     // Free all hardware video decoders while Transformer renders in background
     val activePlayerKey: Any = when {
         isRendering || project.videoClips.isEmpty() -> "suspended"
-        needsCompositionPlayer && pendingComposition != null -> "comp_${hasOverlayVideo}_$compRevision"
+        needsCompositionPlayer && pendingComposition != null -> "comp_$compRevision"
         needsCompositionPlayer -> "raw_waiting"
         else -> "exo_single"
     }
@@ -136,20 +139,16 @@ fun CompositionPreviewPlayer(
             "exo_single", "raw_waiting" -> runCatching {
                 ExoPlayer.Builder(context).build().apply {
                     repeatMode = Player.REPEAT_MODE_ALL
-                    playWhenReady = true
+                    playWhenReady = isPlaying
                 }
             }.getOrNull()
             else -> runCatching {
-                val builder = CompositionPlayer.Builder(context)
-                if (hasOverlayVideo) {
-                    builder.setVideoGraphFactory(MultipleInputVideoGraph.Factory())
-                } else {
-                    builder.setVideoGraphFactory(SingleInputVideoGraph.Factory())
-                }
-                builder.build().apply {
-                    repeatMode = Player.REPEAT_MODE_ALL
-                    playWhenReady = true
-                }
+                CompositionPlayer.Builder(context)
+                    .setVideoGraphFactory(SingleInputVideoGraph.Factory())
+                    .build().apply {
+                        repeatMode = Player.REPEAT_MODE_ALL
+                        playWhenReady = isPlaying
+                    }
             }.getOrNull()
         }
     }
@@ -225,6 +224,7 @@ fun CompositionPreviewPlayer(
                 val effects = VideoEffectsBuilder.buildGlobalVideoEffects(
                     config = config,
                     watermarkBlur = project.watermarkBlur,
+                    overlayVideo = project.overlayVideo,
                     textOverlays = project.textOverlays,
                     stickerOverlays = project.stickerOverlays,
                     keyframeMotion = project.keyframeMotion,
@@ -280,13 +280,22 @@ fun CompositionPreviewPlayer(
         onSeekConsumed()
     }
 
+    LaunchedEffect(player, isPlaying) {
+        val active = player ?: return@LaunchedEffect
+        runCatching {
+            if (active.playWhenReady != isPlaying) {
+                active.playWhenReady = isPlaying
+            }
+        }
+    }
+
     LaunchedEffect(player) {
         val active = player ?: return@LaunchedEffect
         while (isActive) {
             if (runCatching { active.isPlaying }.getOrDefault(false)) {
                 latestOnPos(runCatching { active.currentPosition }.getOrDefault(0L).coerceAtLeast(0L))
             }
-            delay(200L)
+            delay(180L)
         }
     }
 
@@ -294,8 +303,14 @@ fun CompositionPreviewPlayer(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(aspectRatio)
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(Color.Black)
+            .border(
+                width = if (showSelectionFrame) 1.5.dp else 0.dp,
+                color = if (showSelectionFrame) SelectionYellow else Color.Transparent,
+                shape = RoundedCornerShape(10.dp)
+            )
+            .clickable(enabled = onTogglePlayPause != null) { onTogglePlayPause?.invoke() }
     ) {
         val boxWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
         val boxHeightPx = with(LocalDensity.current) { maxHeight.toPx() }
@@ -321,7 +336,7 @@ fun CompositionPreviewPlayer(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
                         this.player = player
-                        useController = true
+                        useController = false
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                         setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                         layoutParams = FrameLayout.LayoutParams(

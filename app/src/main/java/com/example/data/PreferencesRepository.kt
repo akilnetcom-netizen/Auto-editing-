@@ -9,12 +9,9 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.example.data.model.AutoPublishSettings
 import com.example.data.model.DefaultLogoConfig
 import com.example.data.model.LogoCornerPreset
 import com.example.data.model.OverlayMotionPreset
-import com.example.data.model.YouTubePrivacy
-import com.example.engine.SecureTokenStore
 import com.example.ui.strings.AppLanguage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -35,22 +32,6 @@ class PreferencesRepository(private val context: Context) {
     private val keyLogoOpacity = floatPreferencesKey("default_logo_opacity")
     private val keyLogoMotion = stringPreferencesKey("default_logo_motion")
 
-    // Direct Social Auto-Publish Settings (metadata only; tokens live encrypted in SecureTokenStore)
-    private val keyQuickSendYt = booleanPreferencesKey("pub_quick_send_yt")
-    private val keyQuickSendFb = booleanPreferencesKey("pub_quick_send_fb")
-    private val keyYtConnected = booleanPreferencesKey("pub_yt_connected")
-    private val keyYtChannelName = stringPreferencesKey("pub_yt_channel_name")
-    private val keyYtChannelId = stringPreferencesKey("pub_yt_channel_id")
-    private val keyFbConnected = booleanPreferencesKey("pub_fb_connected")
-    private val keyFbPageName = stringPreferencesKey("pub_fb_page_name")
-    private val keyFbPageId = stringPreferencesKey("pub_fb_page_id")
-    private val keyAutoPubYt = booleanPreferencesKey("pub_auto_yt")
-    private val keyAutoPubFb = booleanPreferencesKey("pub_auto_fb")
-    private val keySkipGallery = booleanPreferencesKey("pub_skip_gallery")
-    private val keyDeleteTempAfterPub = booleanPreferencesKey("pub_delete_temp_after")
-    private val keyYtPrivacy = stringPreferencesKey("pub_yt_privacy")
-    private val keyPubTitlePrefix = stringPreferencesKey("pub_title_prefix")
-
     val languageFlow: Flow<AppLanguage> = context.dataStore.data.map { prefs ->
         when (prefs[keyLanguage]) {
             AppLanguage.ENGLISH.code -> AppLanguage.ENGLISH
@@ -70,31 +51,6 @@ class PreferencesRepository(private val context: Context) {
             scale = prefs[keyLogoScale] ?: 0.24f,
             opacity = prefs[keyLogoOpacity] ?: 0.92f,
             motionPreset = motion
-        )
-    }
-
-    val autoPublishFlow: Flow<AutoPublishSettings> = context.dataStore.data.map { prefs ->
-        val privacyVal = prefs[keyYtPrivacy]
-        val privacy = YouTubePrivacy.entries.firstOrNull { it.apiValue == privacyVal } ?: YouTubePrivacy.PUBLIC
-        val ytHasToken = !SecureTokenStore.getYouTubeAccessToken(context).isNullOrBlank() ||
-            !SecureTokenStore.getYouTubeRefreshToken(context).isNullOrBlank()
-        val fbHasToken = !SecureTokenStore.getFacebookPageToken(context).isNullOrBlank()
-
-        AutoPublishSettings(
-            quickSendYouTubeApp = prefs[keyQuickSendYt] ?: false,
-            quickSendFacebookApp = prefs[keyQuickSendFb] ?: false,
-            youTubeConnected = (prefs[keyYtConnected] ?: false) && ytHasToken,
-            youTubeChannelName = prefs[keyYtChannelName],
-            youTubeChannelId = prefs[keyYtChannelId],
-            facebookConnected = (prefs[keyFbConnected] ?: false) && fbHasToken,
-            facebookPageName = prefs[keyFbPageName],
-            facebookPageId = prefs[keyFbPageId],
-            autoPublishYouTube = prefs[keyAutoPubYt] ?: false,
-            autoPublishFacebook = prefs[keyAutoPubFb] ?: false,
-            skipGallerySave = prefs[keySkipGallery] ?: false,
-            deleteTempAfterPublish = prefs[keyDeleteTempAfterPub] ?: true,
-            youTubePrivacy = privacy,
-            titlePrefix = prefs[keyPubTitlePrefix] ?: ""
         )
     }
 
@@ -141,66 +97,6 @@ class PreferencesRepository(private val context: Context) {
         }
         context.dataStore.edit { prefs ->
             prefs.remove(keyLogoPath)
-        }
-    }
-
-    suspend fun saveYouTubeChannel(channelId: String, channelName: String) {
-        context.dataStore.edit { prefs ->
-            prefs[keyYtConnected] = true
-            prefs[keyYtChannelId] = channelId
-            prefs[keyYtChannelName] = channelName
-            prefs[keyAutoPubYt] = true
-        }
-    }
-
-    suspend fun disconnectYouTube() {
-        SecureTokenStore.clearYouTubeTokens(context)
-        context.dataStore.edit { prefs ->
-            prefs[keyYtConnected] = false
-            prefs[keyAutoPubYt] = false
-            prefs.remove(keyYtChannelId)
-            prefs.remove(keyYtChannelName)
-        }
-    }
-
-    suspend fun saveFacebookPage(pageId: String, pageName: String) {
-        context.dataStore.edit { prefs ->
-            prefs[keyFbConnected] = true
-            prefs[keyFbPageId] = pageId
-            prefs[keyFbPageName] = pageName
-            prefs[keyAutoPubFb] = true
-        }
-    }
-
-    suspend fun disconnectFacebook() {
-        SecureTokenStore.clearFacebookTokens(context)
-        context.dataStore.edit { prefs ->
-            prefs[keyFbConnected] = false
-            prefs[keyAutoPubFb] = false
-            prefs.remove(keyFbPageId)
-            prefs.remove(keyFbPageName)
-        }
-    }
-
-    suspend fun updateAutoPublishSettings(
-        quickSendYouTubeApp: Boolean? = null,
-        quickSendFacebookApp: Boolean? = null,
-        autoPublishYouTube: Boolean? = null,
-        autoPublishFacebook: Boolean? = null,
-        skipGallerySave: Boolean? = null,
-        deleteTempAfterPublish: Boolean? = null,
-        youTubePrivacy: YouTubePrivacy? = null,
-        titlePrefix: String? = null
-    ) {
-        context.dataStore.edit { prefs ->
-            quickSendYouTubeApp?.let { prefs[keyQuickSendYt] = it }
-            quickSendFacebookApp?.let { prefs[keyQuickSendFb] = it }
-            autoPublishYouTube?.let { prefs[keyAutoPubYt] = it }
-            autoPublishFacebook?.let { prefs[keyAutoPubFb] = it }
-            skipGallerySave?.let { prefs[keySkipGallery] = it }
-            deleteTempAfterPublish?.let { prefs[keyDeleteTempAfterPub] = it }
-            youTubePrivacy?.let { prefs[keyYtPrivacy] = it.apiValue }
-            titlePrefix?.let { prefs[keyPubTitlePrefix] = it.take(48) }
         }
     }
 }

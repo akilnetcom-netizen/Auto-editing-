@@ -20,19 +20,6 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-    val fbAppIdVal = System.getenv("FACEBOOK_APP_ID")?.trim()
-      ?.takeIf { it.isNotEmpty() && !it.startsWith("YOUR_") && !it.startsWith("MY_") }
-      ?: run {
-        val envFile = rootProject.file(".env")
-        if (envFile.exists()) {
-          envFile.readLines()
-            .firstOrNull { it.trim().startsWith("FACEBOOK_APP_ID=") }
-            ?.substringAfter("=")?.trim()
-            ?.takeIf { it.isNotEmpty() && !it.startsWith("YOUR_") && !it.startsWith("MY_") }
-        } else null
-      }
-    manifestPlaceholders["facebookAuthScheme"] = if (fbAppIdVal != null) "fb$fbAppIdVal" else "fbunconfigured"
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -126,8 +113,8 @@ dependencies {
   implementation(libs.coil.compose)
   implementation(libs.coil.gif)
   implementation(libs.mlkit.segmentation.selfie)
-  implementation(libs.androidx.work.runtime.ktx)
-  implementation(libs.androidx.browser)
+  // implementation(libs.androidx.work.runtime.ktx)
+  // implementation(libs.androidx.browser)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   // Uncomment to use Firestore:

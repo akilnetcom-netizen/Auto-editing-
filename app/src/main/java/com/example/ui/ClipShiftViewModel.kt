@@ -10,11 +10,9 @@ import com.example.data.local.ClipShiftDatabase
 import com.example.data.local.RenderedClipEntity
 import com.example.data.model.AutoEditConfig
 import com.example.data.model.AutoEditPreset
-import com.example.data.model.AutoPublishSettings
 import com.example.data.model.BuiltInStickerType
 import com.example.data.model.DefaultLogoConfig
 import com.example.data.model.EditorMode
-import com.example.data.model.FacebookPageOption
 import com.example.data.model.KeyframeMotionConfig
 import com.example.data.model.KeyframeMotionPreset
 import com.example.data.model.LogoCornerPreset
@@ -23,8 +21,6 @@ import com.example.data.model.OverlayVideoConfig
 import com.example.data.model.ProjectState
 import com.example.data.model.RenderSpeedProfile
 import com.example.data.model.RenderState
-import com.example.data.model.SocialUploadJobStatus
-import com.example.data.model.SocialUploadStatusBus
 import com.example.data.model.SpeedCurvePreset
 import com.example.data.model.StickerOverlayItem
 import com.example.data.model.TextAnimationType
@@ -33,18 +29,13 @@ import com.example.data.model.TimelineAudioClip
 import com.example.data.model.TimelineVideoClip
 import com.example.data.model.TransitionType
 import com.example.data.model.WatermarkBlurConfig
-import com.example.data.model.YouTubePrivacy
 import com.example.engine.AudioSfxGenerator
 import com.example.engine.BuiltInSfxType
 import com.example.engine.MediaStoreExporter
-import com.example.engine.OAuthCallbackResult
 import com.example.engine.OnlinePackRepository
 import com.example.engine.OnlineSfxAsset
 import com.example.engine.OnlineStickerAsset
 import com.example.engine.RenderProgressBus
-import com.example.engine.SecureTokenStore
-import com.example.engine.SocialAuthManager
-import com.example.engine.SocialPublishWorker
 import com.example.engine.VideoMetadataInspector
 import com.example.engine.VideoRenderService
 import com.example.engine.VoiceRecorderManager
@@ -92,19 +83,6 @@ class ClipShiftViewModel(application: Application) : AndroidViewModel(applicatio
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList()
     )
-
-    val autoPublishSettings: StateFlow<AutoPublishSettings> = prefsRepo.autoPublishFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = AutoPublishSettings()
-    )
-
-    val uploadJobs: StateFlow<List<SocialUploadJobStatus>> = SocialUploadStatusBus.jobs
-
-    private val _pendingFacebookPages = MutableStateFlow<List<FacebookPageOption>>(emptyList())
-    val pendingFacebookPages: StateFlow<List<FacebookPageOption>> = _pendingFacebookPages.asStateFlow()
-
-    private var lastAutoQuickSendOutputPath: String? = null
 
     val renderState: StateFlow<RenderState> = RenderProgressBus.renderState
     val voiceRecordingState: StateFlow<VoiceRecordingState> = voiceRecorder.state
@@ -407,6 +385,22 @@ class ClipShiftViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun duplicateSelectedVideoClip() {
+        val state = _projectState.value
+        val target = state.primaryClip ?: return
+        val idx = state.videoClips.indexOfFirst { it.id == target.id }.coerceAtLeast(0)
+        val clone = target.copy(
+            id = UUID.randomUUID().toString(),
+            transitionIn = TransitionType.NONE
+        )
+        commitProjectChange { cur ->
+            val updated = cur.videoClips.toMutableList().apply {
+                add((idx + 1).coerceAtMost(size), clone)
+            }
+            cur.copy(videoClips = updated, selectedVideoClipId = clone.id)
+        }
+    }
+
     // Multi-track Audio + Offline & Online SFX
     fun onAudioPicked(uri: Uri, trackIndex: Int) {
         viewModelScope.launch {
@@ -553,6 +547,72 @@ class ClipShiftViewModel(application: Application) : AndroidViewModel(applicatio
                 selectedAudioClipId = if (cur.selectedAudioClipId == clipId) next.firstOrNull()?.id else cur.selectedAudioClipId
             )
         }
+    }
+
+    fun duplicateSelectedAudioClip() {
+        val state = _projectState.value
+        val target = state.primaryAudioClip ?: return
+        val maxStart = (state.totalVideoDurationMs - 250L).coerceAtLeast(0L)
+        val cloneStart = target.timelineEndMs.coerceIn(0L, maxStart)
+        val clone = target.copy(
+            id = UUID.randomUUID().toString(),
+            timelineStartMs = cloneStart
+        )
+        commitProjectChange { cur ->
+            cur.copy(
+                audioClips = cur.audioClips + clone,
+                selectedAudioClipId = clone.id
+            )
+        }
+    }
+
+    fun splitSelectedAudioAtPlayhead() {
+        val state = _projectState.value
+        val target = state.primaryAudioClip ?: return
+        if (target.effectiveDurationMs < 600L) return
+        val playhead = _playheadPositionMs.value
+        val splitPointInClip = if (playhead in (target.timelineStartMs + 250L)..(target.timelineEndMs - 250L)) {
+            playhead - target.timelineStartMs
+        } else {
+            target.effectiveDurationMs / 2L
+        }
+        val splitSourceMs = target.trimStartMs + splitPointInClip
+        val firstHalf = target.copy(trimEndMs = splitSourceMs)
+        val secondHalf = target.copy(
+            id = UUID.randomUUID().toString(),
+            trimStartMs = splitSourceMs,
+            timelineStartMs = target.timelineStartMs + splitPointInClip
+        )
+        commitProjectChange { cur ->
+            val updated = cur.audioClips.flatMap { c ->
+                if (c.id == target.id) listOf(firstHalf, secondHalf) else listOf(c)
+            }
+            cur.copy(audioClips = updated, selectedAudioClipId = secondHalf.id)
+        }
+    }
+
+    fun trimSelectedAudioClip(newTrimStartMs: Long, newTrimEndMs: Long, recordUndo: Boolean = true) {
+        val id = _projectState.value.primaryAudioClip?.id ?: return
+        commitProjectChange(recordUndo = recordUndo) { cur ->
+            cur.copy(
+                audioClips = cur.audioClips.map { clip ->
+                    if (clip.id == id) {
+                        val safeStart = newTrimStartMs.coerceIn(0L, (clip.sourceDurationMs - 300L).coerceAtLeast(0L))
+                        val safeEnd = newTrimEndMs.coerceIn(safeStart + 300L, clip.sourceDurationMs.coerceAtLeast(safeStart + 300L))
+                        clip.copy(trimStartMs = safeStart, trimEndMs = safeEnd)
+                    } else clip
+                }
+            )
+        }
+    }
+
+    fun closeProjectToHome() {
+        RenderProgressBus.reset()
+        voiceRecorder.cancelRecording()
+        _undoStack.value = emptyList()
+        _redoStack.value = emptyList()
+        _playheadPositionMs.value = 0L
+        _projectState.value = ProjectState(mode = _projectState.value.mode)
     }
 
     // Keyframe Motion (Pan / Zoom Tracking)
@@ -969,156 +1029,6 @@ class ClipShiftViewModel(application: Application) : AndroidViewModel(applicatio
             runCatching { File(clip.outputPath).delete() }
             clipDao.deleteById(clip.id)
         }
-    }
-
-    // Optional One-Time YouTube & Facebook Page OAuth + Silent Background Auto-Publish
-    fun connectYouTube() {
-        val launched = SocialAuthManager.launchYouTubeConnect(appContext)
-        if (!launched) {
-            _snackbarMessage.value = stringsFor(language.value).oauthYouTubeConfigHint
-        }
-    }
-
-    fun connectFacebook() {
-        val launched = SocialAuthManager.launchFacebookConnect(appContext)
-        if (!launched) {
-            _snackbarMessage.value = stringsFor(language.value).oauthFacebookConfigHint
-        }
-    }
-
-    fun handleOAuthRedirectUri(uri: Uri?) {
-        if (uri == null) return
-        viewModelScope.launch {
-            when (val result = SocialAuthManager.handleOAuthRedirect(appContext, uri)) {
-                is OAuthCallbackResult.YouTubeConnected -> {
-                    prefsRepo.saveYouTubeChannel(result.account.channelId, result.account.channelName)
-                    _snackbarMessage.value = "${stringsFor(language.value).ytConnectedToast} (${result.account.channelName})"
-                }
-                is OAuthCallbackResult.FacebookPagesLoaded -> {
-                    val pages = result.pages
-                    if (pages.size == 1) {
-                        val page = pages.first()
-                        SecureTokenStore.saveFacebookPageToken(appContext, page.pageAccessToken)
-                        prefsRepo.saveFacebookPage(page.pageId, page.pageName)
-                        _snackbarMessage.value = "${stringsFor(language.value).fbConnectedToast} (${page.pageName})"
-                    } else if (pages.size > 1) {
-                        _pendingFacebookPages.value = pages
-                    }
-                }
-                is OAuthCallbackResult.Failed -> {
-                    _snackbarMessage.value = result.message
-                }
-                OAuthCallbackResult.Ignored -> Unit
-            }
-        }
-    }
-
-    fun selectFacebookPage(page: FacebookPageOption) {
-        viewModelScope.launch {
-            SecureTokenStore.saveFacebookPageToken(appContext, page.pageAccessToken)
-            prefsRepo.saveFacebookPage(page.pageId, page.pageName)
-            _pendingFacebookPages.value = emptyList()
-            _snackbarMessage.value = "${stringsFor(language.value).fbConnectedToast} (${page.pageName})"
-        }
-    }
-
-    fun dismissFacebookPagePicker() {
-        _pendingFacebookPages.value = emptyList()
-    }
-
-    fun disconnectYouTube() {
-        viewModelScope.launch {
-            prefsRepo.disconnectYouTube()
-        }
-    }
-
-    fun disconnectFacebook() {
-        viewModelScope.launch {
-            prefsRepo.disconnectFacebook()
-        }
-    }
-
-    fun setQuickSendYouTubeApp(enabled: Boolean) {
-        viewModelScope.launch {
-            prefsRepo.updateAutoPublishSettings(quickSendYouTubeApp = enabled)
-        }
-    }
-
-    fun setQuickSendFacebookApp(enabled: Boolean) {
-        viewModelScope.launch {
-            prefsRepo.updateAutoPublishSettings(quickSendFacebookApp = enabled)
-        }
-    }
-
-    fun updateAutoPublishSettings(
-        autoPublishYouTube: Boolean? = null,
-        autoPublishFacebook: Boolean? = null,
-        skipGallerySave: Boolean? = null,
-        youTubePrivacy: YouTubePrivacy? = null,
-        titlePrefix: String? = null
-    ) {
-        viewModelScope.launch {
-            prefsRepo.updateAutoPublishSettings(
-                autoPublishYouTube = autoPublishYouTube,
-                autoPublishFacebook = autoPublishFacebook,
-                skipGallerySave = skipGallerySave,
-                youTubePrivacy = youTubePrivacy,
-                titlePrefix = titlePrefix
-            )
-        }
-    }
-
-    fun maybeAutoQuickSendOnRenderComplete(clip: RenderedClipEntity) {
-        if (lastAutoQuickSendOutputPath == clip.outputPath) return
-        val settings = autoPublishSettings.value
-        val needsYouTubeHandoff = settings.quickSendYouTubeApp && !(settings.autoPublishYouTube && settings.youTubeConnected)
-        val needsFacebookHandoff = settings.quickSendFacebookApp && !(settings.autoPublishFacebook && settings.facebookConnected)
-        if (!needsYouTubeHandoff && !needsFacebookHandoff) return
-
-        lastAutoQuickSendOutputPath = clip.outputPath
-        val titled = formatUploadTitle(clip.title, settings.titlePrefix)
-        if (needsYouTubeHandoff) {
-            MediaStoreExporter.shareDirectToYouTube(appContext, clip.outputPath, titled)
-        } else if (needsFacebookHandoff) {
-            MediaStoreExporter.shareDirectToFacebook(appContext, clip.outputPath, titled)
-        }
-    }
-
-    fun publishClipDirectly(clip: RenderedClipEntity, toYouTube: Boolean, toFacebook: Boolean) {
-        val settings = autoPublishSettings.value
-        val useApiYt = toYouTube && settings.youTubeConnected
-        val useApiFb = toFacebook && settings.facebookConnected
-
-        if (useApiYt || useApiFb) {
-            SocialPublishWorker.enqueue(
-                context = appContext,
-                outputPath = clip.outputPath,
-                clipTitle = clip.title,
-                editsSummary = clip.appliedEditsSummary,
-                settings = settings,
-                forceYouTube = useApiYt,
-                forceFacebook = useApiFb,
-                deleteTempFileAfterSuccess = false
-            )
-            _snackbarMessage.value = stringsFor(language.value).directPublishStartedToast
-            return
-        }
-
-        val titled = formatUploadTitle(clip.title, settings.titlePrefix)
-        if (toYouTube) {
-            MediaStoreExporter.shareDirectToYouTube(appContext, clip.outputPath, titled)
-        } else if (toFacebook) {
-            MediaStoreExporter.shareDirectToFacebook(appContext, clip.outputPath, titled)
-        }
-    }
-
-    private fun formatUploadTitle(clipTitle: String, prefix: String): String {
-        val trimmed = prefix.trim()
-        return if (trimmed.isNotBlank()) "$trimmed - $clipTitle" else clipTitle
-    }
-
-    fun dismissCompletedUploadJobs() {
-        SocialUploadStatusBus.dismissCompleted()
     }
 
     fun showMessage(msg: String) {

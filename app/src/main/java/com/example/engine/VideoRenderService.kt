@@ -27,7 +27,6 @@ import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import com.example.MainActivity
 import com.example.R
-import com.example.data.PreferencesRepository
 import com.example.data.local.ClipShiftDatabase
 import com.example.data.local.RenderedClipEntity
 import com.example.data.model.ProjectState
@@ -36,7 +35,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
@@ -71,30 +69,22 @@ class VideoRenderService : Service() {
             indeterminate = true,
             statusText = getString(R.string.notif_render_preparing)
         )
-        if (!startForegroundSafely(initialNotif)) {
-            return START_NOT_STICKY
-        }
+        startForegroundSafely(initialNotif)
         startTransformation(project)
         return START_NOT_STICKY
     }
 
-    private fun startForegroundSafely(notification: Notification): Boolean {
-        val fgsType = when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM ->
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            else -> 0
-        }
-        return try {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
-            true
-        } catch (t: Throwable) {
-            RenderProgressBus.updateState(
-                RenderState.Error(t.localizedMessage ?: "Unable to start render service")
-            )
-            stopSelf()
-            false
+    private fun startForegroundSafely(notification: Notification) {
+        val fgsType = resolveForegroundServiceType(Build.VERSION.SDK_INT)
+        runCatching {
+            // Note: Do NOT use ServiceCompat.startForeground here — androidx.core 1.18 masks fgType
+            // with 0x40000FFF which strips FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING (0x2000) to 0.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, fgsType)
+            } else {
+                @Suppress("DEPRECATION")
+                startForeground(NOTIFICATION_ID, notification)
+            }
         }
     }
 
@@ -147,39 +137,20 @@ class VideoRenderService : Service() {
                     )
 
                     serviceScope.launch {
-                        val publishSettings = runCatching {
-                            PreferencesRepository(applicationContext).autoPublishFlow.first()
-                        }.getOrNull()
-
                         val dao = ClipShiftDatabase.getInstance(applicationContext).renderedClipDao()
                         val insertedId = dao.insert(clip)
 
-                        val skipSave = publishSettings?.shouldSkipGallerySave == true
-                        val galleryUri = if (!skipSave) {
-                            MediaStoreExporter.saveToGallery(
-                                applicationContext,
-                                outputFile,
-                                title
-                            )
-                        } else {
-                            null
-                        }
+                        val galleryUri = MediaStoreExporter.saveToGallery(
+                            applicationContext,
+                            outputFile,
+                            title
+                        )
                         if (galleryUri != null) {
                             dao.updateGalleryUri(insertedId, galleryUri)
                         }
                         val finalClip = clip.copy(id = insertedId, galleryUri = galleryUri)
                         RenderProgressBus.updateState(RenderState.Completed(finalClip))
                         postFinishedNotification(getString(R.string.notif_render_done), "$title.mp4")
-
-                        if (publishSettings != null && publishSettings.hasAnyAutoPublishTarget) {
-                            SocialPublishWorker.enqueue(
-                                context = applicationContext,
-                                outputPath = outputFile.absolutePath,
-                                clipTitle = title,
-                                editsSummary = finalClip.appliedEditsSummary,
-                                settings = publishSettings
-                            )
-                        }
                         stopForegroundAndSelf()
                     }
                 }
@@ -354,6 +325,14 @@ class VideoRenderService : Service() {
         const val ACTION_START = "com.example.action.START_RENDER"
         const val ACTION_CANCEL = "com.example.action.CANCEL_RENDER"
 
+        internal fun resolveForegroundServiceType(sdkInt: Int = Build.VERSION.SDK_INT): Int = when {
+            sdkInt >= Build.VERSION_CODES.VANILLA_ICE_CREAM ->
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
+            sdkInt >= Build.VERSION_CODES.Q ->
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            else -> 0
+        }
+
         fun start(context: Context, project: ProjectState) {
             RenderProgressBus.pendingProject = project
             RenderProgressBus.updateState(RenderState.Preparing)
@@ -367,9 +346,15 @@ class VideoRenderService : Service() {
                     context.startService(intent)
                 }
             } catch (t: Throwable) {
-                RenderProgressBus.updateState(
-                    RenderState.Error(t.localizedMessage ?: "Unable to start render service")
-                )
+                runCatching {
+                    context.startService(intent)
+                }.onFailure { fallbackErr ->
+                    RenderProgressBus.updateState(
+                        RenderState.Error(
+                            fallbackErr.localizedMessage ?: t.localizedMessage ?: "Unable to start render service"
+                        )
+                    )
+                }
             }
         }
 

@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MovieFilter
@@ -54,10 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.RenderedClipEntity
-import com.example.data.model.AutoPublishSettings
-import com.example.data.model.SocialUploadJobStatus
 import com.example.engine.VideoMetadataInspector
-import com.example.ui.components.BackgroundUploadStatusStrip
 import com.example.ui.components.formatDuration
 import com.example.ui.components.formatFileSize
 import com.example.ui.components.formatRenderElapsed
@@ -65,23 +61,17 @@ import com.example.ui.strings.UiStrings
 import com.example.ui.theme.ElectricMint
 import com.example.ui.theme.ElectricMintContainer
 import com.example.ui.theme.ErrorCrimson
-import com.example.ui.theme.StudioBlue
 import com.example.ui.theme.StudioOutline
 import com.example.ui.theme.StudioSurfaceElevated
 import com.example.ui.theme.StudioSurfaceHighlight
-import com.example.ui.theme.WarmCoral
 
 @Composable
 fun ExportsScreen(
     strings: UiStrings,
     clips: List<RenderedClipEntity>,
-    autoPublishSettings: AutoPublishSettings = AutoPublishSettings(),
-    uploadJobs: List<SocialUploadJobStatus> = emptyList(),
     onPlayClip: (RenderedClipEntity) -> Unit,
     onSaveToGallery: (RenderedClipEntity) -> Unit,
     onShareClip: (RenderedClipEntity) -> Unit,
-    onDirectPublishClip: (RenderedClipEntity, Boolean, Boolean) -> Unit = { _, _, _ -> },
-    onDismissUploadJobs: () -> Unit = {},
     onDeleteClip: (RenderedClipEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -120,15 +110,6 @@ fun ExportsScreen(
                         color = ElectricMint
                     )
                 }
-            }
-
-            if (uploadJobs.isNotEmpty()) {
-                BackgroundUploadStatusStrip(
-                    strings = strings,
-                    jobs = uploadJobs,
-                    onDismissCompleted = onDismissUploadJobs,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
             }
 
             if (clips.isEmpty()) {
@@ -179,12 +160,9 @@ fun ExportsScreen(
                     items(clips, key = { it.id }) { clip ->
                         ExportedClipCard(
                             clip = clip,
-                            autoPublishSettings = autoPublishSettings,
                             onPlay = { onPlayClip(clip) },
                             onSave = { onSaveToGallery(clip) },
                             onShare = { onShareClip(clip) },
-                            onPublishYt = { onDirectPublishClip(clip, true, false) },
-                            onPublishFb = { onDirectPublishClip(clip, false, true) },
                             onDelete = { pendingDelete = clip }
                         )
                     }
@@ -220,12 +198,9 @@ fun ExportsScreen(
 @Composable
 private fun ExportedClipCard(
     clip: RenderedClipEntity,
-    autoPublishSettings: AutoPublishSettings,
     onPlay: () -> Unit,
     onSave: () -> Unit,
     onShare: () -> Unit,
-    onPublishYt: () -> Unit,
-    onPublishFb: () -> Unit,
     onDelete: () -> Unit
 ) {
     val context = LocalContext.current
@@ -328,20 +303,6 @@ private fun ExportedClipCard(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onPublishYt) {
-                    Icon(
-                        imageVector = Icons.Rounded.CloudUpload,
-                        contentDescription = if (autoPublishSettings.youTubeConnected) "YouTube Auto" else "YouTube",
-                        tint = WarmCoral
-                    )
-                }
-                IconButton(onClick = onPublishFb) {
-                    Icon(
-                        imageVector = Icons.Rounded.CloudUpload,
-                        contentDescription = if (autoPublishSettings.facebookConnected) "Facebook Auto" else "Facebook",
-                        tint = StudioBlue
-                    )
-                }
                 IconButton(onClick = onSave) {
                     Icon(
                         imageVector = Icons.Rounded.Download,

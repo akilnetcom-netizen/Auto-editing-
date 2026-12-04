@@ -223,4 +223,89 @@ object VideoMetadataInspector {
             runCatching { retriever.release() }
         }
     }
+
+    suspend fun extractThumbnailStrip(
+        context: Context,
+        uri: Uri,
+        trimStartMs: Long,
+        trimEndMs: Long,
+        frameCount: Int = 8
+    ): List<Bitmap> = withContext(Dispatchers.IO) {
+        val retriever = MediaMetadataRetriever()
+        val frames = mutableListOf<Bitmap>()
+        try {
+            retriever.setDataSource(context, uri)
+            val safeCount = frameCount.coerceIn(2, 16)
+            val spanMs = (trimEndMs - trimStartMs).coerceAtLeast(300L)
+            val stepMs = spanMs / safeCount
+            for (i in 0 until safeCount) {
+                val timeUs = (trimStartMs + i * stepMs + stepMs / 2L) * 1000L
+                val raw = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: retriever.frameAtTime
+                if (raw != null) {
+                    val targetH = 96
+                    val targetW = ((raw.width.toFloat() / raw.height.coerceAtLeast(1)) * targetH)
+                        .toInt().coerceIn(54, 140)
+                    val scaled = Bitmap.createScaledBitmap(raw, targetW, targetH, true)
+                    if (scaled !== raw) raw.recycle()
+                    frames.add(scaled)
+                }
+            }
+        } catch (_: Exception) {
+            // Return whatever frames were extracted
+        } finally {
+            runCatching { retriever.release() }
+        }
+        frames
+    }
+
+    suspend fun extractWaveformPeaks(
+        context: Context,
+        uri: Uri,
+        barCount: Int = 44
+    ): List<Float> = withContext(Dispatchers.IO) {
+        val extractor = MediaExtractor()
+        val samples = mutableListOf<Int>()
+        try {
+            extractor.setDataSource(context, uri, null)
+            var audioTrack = -1
+            for (i in 0 until extractor.trackCount) {
+                val mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME)
+                if (mime?.startsWith("audio/") == true) {
+                    audioTrack = i
+                    break
+                }
+            }
+            if (audioTrack >= 0) {
+                extractor.selectTrack(audioTrack)
+                var count = 0
+                while (count < 400) {
+                    val size = extractor.sampleSize
+                    if (size <= 0) break
+                    samples.add(size.toInt())
+                    if (!extractor.advance()) break
+                    count++
+                }
+            }
+        } catch (_: Exception) {
+            // Fallback below
+        } finally {
+            runCatching { extractor.release() }
+        }
+
+        if (samples.isEmpty()) {
+            return@withContext List(barCount) { idx ->
+                val v = 0.35f + 0.50f * kotlin.math.abs(kotlin.math.sin(idx * 0.72)).toFloat()
+                v.coerceIn(0.2f, 0.95f)
+            }
+        }
+        val maxSample = (samples.maxOrNull() ?: 1).coerceAtLeast(1).toFloat()
+        val groupSize = (samples.size / barCount.toFloat()).coerceAtLeast(1f)
+        List(barCount) { bar ->
+            val start = (bar * groupSize).toInt().coerceIn(0, samples.lastIndex)
+            val end = ((bar + 1) * groupSize).toInt().coerceIn(start + 1, samples.size)
+            val avg = samples.subList(start, end).average().toFloat()
+            (0.22f + 0.75f * (avg / maxSample)).coerceIn(0.18f, 1.0f)
+        }
+    }
 }

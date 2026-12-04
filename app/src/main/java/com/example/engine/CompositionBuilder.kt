@@ -5,20 +5,15 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
-import androidx.media3.common.OverlaySettings
-import androidx.media3.common.VideoCompositorSettings
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.audio.SpeedProvider
-import androidx.media3.common.util.Size
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.effect.StaticOverlaySettings
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
 import com.example.data.model.AudioTransformMode
-import com.example.data.model.AutoBgRemoveMode
 import com.example.data.model.EditorMode
 import com.example.data.model.ProjectState
 import com.example.data.model.SpeedCurvePreset
@@ -40,6 +35,7 @@ object CompositionBuilder {
         val globalVideoEffects = VideoEffectsBuilder.buildGlobalVideoEffects(
             config = config,
             watermarkBlur = project.watermarkBlur,
+            overlayVideo = project.overlayVideo,
             textOverlays = project.textOverlays,
             stickerOverlays = project.stickerOverlays,
             keyframeMotion = project.keyframeMotion,
@@ -133,35 +129,16 @@ object CompositionBuilder {
             EditedMediaItemSequence.withVideoFrom(editedVideoItems)
         }
         val sequences = mutableListOf<EditedMediaItemSequence>()
-        val overlay = project.overlayVideo
-        var hasOverlaySequence = false
+        // Always place mainVideoSequence first at sequences[0] so CompositionPlayer duration
+        // and SingleInputVideoGraph always track the main timeline cleanly.
+        sequences.add(mainVideoSequence)
 
-        if (overlay != null) {
-            val overlayVideoEffects = mutableListOf<Effect>()
-            if (overlay.autoBgRemove) {
-                overlayVideoEffects.add(
-                    AutoBgRemoveGlEffect(
-                        mode = AutoBgRemoveMode.TRANSPARENT_CUTOUT,
-                        forPreview = !forExport
-                    )
-                )
-            }
-            if (overlay.chromaKeyEnabled) {
-                overlayVideoEffects.add(
-                    ChromaKeyGlEffect(
-                        keyColor = overlay.chromaKeyColor,
-                        similarity = overlay.chromaSimilarity,
-                        smoothness = overlay.chromaSmoothness,
-                        opacity = overlay.opacity
-                    )
-                )
-            }
+        val overlay = project.overlayVideo
+        if (overlay != null && !overlay.muted && overlay.hasAudio && project.totalVideoDurationMs > 0L) {
             val safeOverlaySourceDurMs = overlay.sourceDurationMs.coerceAtLeast(300L)
             val maxOverlayDurMs = (project.totalVideoDurationMs - overlay.timelineStartMs)
                 .coerceIn(250L.coerceAtMost(safeOverlaySourceDurMs), safeOverlaySourceDurMs)
-            val removeOverlayAudio = overlay.muted || !overlay.hasAudio
-
-            val overlayItem = EditedMediaItem.Builder(
+            val overlayAudioItem = EditedMediaItem.Builder(
                 MediaItem.Builder()
                     .setUri(overlay.uri)
                     .setClippingConfiguration(
@@ -173,25 +150,15 @@ object CompositionBuilder {
                     .build()
             )
                 .setDurationUs(safeOverlaySourceDurMs * 1000L)
-                .setRemoveAudio(removeOverlayAudio)
-                .setEffects(Effects(emptyList(), overlayVideoEffects))
+                .setRemoveVideo(true)
                 .build()
-
-            val overlayTracks = if (removeOverlayAudio) {
-                setOf(C.TRACK_TYPE_VIDEO)
-            } else {
-                setOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO)
+            val audioSeq = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
+            if (overlay.timelineStartMs > 15L) {
+                audioSeq.addGap(overlay.timelineStartMs * 1000L)
             }
-            val seqBuilder = EditedMediaItemSequence.Builder(overlayTracks)
-            if (overlay.timelineStartMs > 0L) {
-                seqBuilder.addGap(overlay.timelineStartMs * 1000L)
-            }
-            seqBuilder.addItem(overlayItem)
-            sequences.add(seqBuilder.build())
-            hasOverlaySequence = true
+            audioSeq.addItem(overlayAudioItem)
+            sequences.add(audioSeq.build())
         }
-
-        sequences.add(mainVideoSequence)
 
         // Multi-track Audio Sequences (Track 0 = Music/SFX, Track 1 = Voiceover/Layer)
         val track0Clips = project.audioClips.filter { it.trackIndex == 0 }.sortedBy { it.timelineStartMs }
@@ -219,32 +186,10 @@ object CompositionBuilder {
             noiseReductionStrength = config.noiseReductionStrength
         )?.let { sequences.add(it) }
 
-        val compositionBuilder = Composition.Builder(sequences)
+        return Composition.Builder(sequences)
             .setEffects(Effects(emptyList(), globalVideoEffects))
             .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
-
-        if (hasOverlaySequence && overlay != null) {
-            compositionBuilder.setVideoCompositorSettings(object : VideoCompositorSettings {
-                override fun getOutputSize(inputSizes: List<Size>): Size {
-                    return inputSizes.getOrElse(1) { inputSizes.first() }
-                }
-
-                override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
-                    return if (inputId == 0) {
-                        StaticOverlaySettings.Builder()
-                            .setScale(overlay.scale, overlay.scale)
-                            .setOverlayFrameAnchor(0f, 0f)
-                            .setBackgroundFrameAnchor(overlay.anchorX, overlay.anchorY)
-                            .setAlphaScale(if (overlay.chromaKeyEnabled || overlay.autoBgRemove) 1f else overlay.opacity)
-                            .build()
-                    } else {
-                        StaticOverlaySettings.Builder().build()
-                    }
-                }
-            })
-        }
-
-        return compositionBuilder.build()
+            .build()
     }
 
     private fun buildSpeedCurveProvider(

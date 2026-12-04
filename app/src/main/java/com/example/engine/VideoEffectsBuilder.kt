@@ -33,6 +33,7 @@ import com.example.data.model.AutoEditConfig
 import com.example.data.model.ColorGradePreset
 import com.example.data.model.KeyframeMotionConfig
 import com.example.data.model.KeyframeMotionPreset
+import com.example.data.model.OverlayVideoConfig
 import com.example.data.model.StickerOverlayItem
 import com.example.data.model.TextAnimationType
 import com.example.data.model.TextOverlayItem
@@ -47,6 +48,7 @@ object VideoEffectsBuilder {
     fun buildGlobalVideoEffects(
         config: AutoEditConfig,
         watermarkBlur: WatermarkBlurConfig = WatermarkBlurConfig(),
+        overlayVideo: OverlayVideoConfig? = null,
         textOverlays: List<TextOverlayItem> = emptyList(),
         stickerOverlays: List<StickerOverlayItem> = emptyList(),
         keyframeMotion: KeyframeMotionConfig = KeyframeMotionConfig(),
@@ -176,6 +178,17 @@ object VideoEffectsBuilder {
                     edgeStrength = config.edgeStrength,
                     vignetteStrength = config.vignetteStrength,
                     watermarkBlur = watermarkBlur
+                )
+            )
+        }
+
+        // Hardware single-input GPU PiP overlay video (rendered after main styling, under text/logo)
+        if (overlayVideo != null) {
+            videoEffects.add(
+                PipVideoGlEffect(
+                    overlay = overlayVideo,
+                    totalMainDurationMs = totalDurationMs,
+                    forPreview = forPreview
                 )
             )
         }

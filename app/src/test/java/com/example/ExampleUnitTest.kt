@@ -1,11 +1,12 @@
 package com.example
 
+import android.content.pm.ServiceInfo
+import android.os.Build
 import com.example.data.model.AspectRatioOption
 import com.example.data.model.AudioTransformMode
 import com.example.data.model.AutoBgRemoveMode
 import com.example.data.model.AutoEditConfig
 import com.example.data.model.AutoEditPreset
-import com.example.data.model.AutoPublishSettings
 import com.example.data.model.BuiltInStickerType
 import com.example.data.model.ChromaKeyColor
 import com.example.data.model.DefaultLogoConfig
@@ -16,19 +17,15 @@ import com.example.data.model.LogoCornerPreset
 import com.example.data.model.OverlayMotionPreset
 import com.example.data.model.ProjectState
 import com.example.data.model.RenderSpeedProfile
-import com.example.data.model.SocialPlatform
-import com.example.data.model.SocialUploadJobStatus
-import com.example.data.model.SocialUploadStatusBus
 import com.example.data.model.SpeedCurvePreset
 import com.example.data.model.StickerOverlayItem
 import com.example.data.model.TextAnimationType
 import com.example.data.model.TextOverlayItem
 import com.example.data.model.TransitionType
-import com.example.data.model.UploadJobState
 import com.example.data.model.VisualStylePreset
 import com.example.data.model.WatermarkBlurConfig
-import com.example.data.model.YouTubePrivacy
-import com.example.engine.SocialAuthManager
+import com.example.engine.PipVideoGlEffect
+import com.example.engine.VideoRenderService
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -163,63 +160,68 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun autoPublishSettingsSkipGalleryOnlyWhenTargetActive() {
-    val disconnected = AutoPublishSettings(
-      youTubeConnected = false,
-      autoPublishYouTube = true,
-      skipGallerySave = true
+  fun renderServiceResolvesExplicitForegroundTypeForApi36AndOlder() {
+    assertEquals(
+      ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING,
+      VideoRenderService.resolveForegroundServiceType(36)
     )
-    assertFalse(disconnected.hasAnyAutoPublishTarget)
-    assertFalse(disconnected.shouldSkipGallerySave)
-
-    val connectedAndEnabled = AutoPublishSettings(
-      youTubeConnected = true,
-      youTubeChannelId = "UC123",
-      youTubeChannelName = "News Channel",
-      autoPublishYouTube = true,
-      skipGallerySave = true
+    assertEquals(
+      ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING,
+      VideoRenderService.resolveForegroundServiceType(Build.VERSION_CODES.VANILLA_ICE_CREAM)
     )
-    assertTrue(connectedAndEnabled.hasAnyAutoPublishTarget)
-    assertTrue(connectedAndEnabled.shouldSkipGallerySave)
-
-    val zeroSetupQuickSend = AutoPublishSettings(
-      quickSendYouTubeApp = true,
-      skipGallerySave = true
+    assertEquals(
+      ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+      VideoRenderService.resolveForegroundServiceType(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     )
-    assertTrue(zeroSetupQuickSend.hasAnyQuickSendTarget)
-    assertTrue(zeroSetupQuickSend.shouldSkipGallerySave)
-
-    assertEquals("unlisted", YouTubePrivacy.UNLISTED.apiValue)
-    assertTrue(SocialAuthManager.youTubeRedirectUri().endsWith(":/oauth2/youtube"))
-    assertTrue(
-      SocialAuthManager.facebookRedirectUri().endsWith("://oauth2/facebook") ||
-        SocialAuthManager.facebookRedirectUri().endsWith("://authorize")
-    )
+    assertEquals(0, VideoRenderService.resolveForegroundServiceType(Build.VERSION_CODES.P))
   }
 
   @Test
-  fun socialUploadStatusBusTracksProgressAndDismissesCompleted() {
-    val activeJob = SocialUploadJobStatus(
-      jobId = "test_active",
-      platform = SocialPlatform.YOUTUBE,
-      clipTitle = "Test Clip",
-      progressPercent = 42,
-      state = UploadJobState.UPLOADING
+  fun pipUvRectPreservesOverlayAspectAcrossOrientations() {
+    // 16:9 overlay on 16:9 main at scale=0.36
+    val landscapeRect = PipVideoGlEffect.computePipUvRect(
+      mainWidth = 1280,
+      mainHeight = 720,
+      ovDisplayWidth = 1920,
+      ovDisplayHeight = 1080,
+      scale = 0.36f,
+      anchorX = 0.52f,
+      anchorY = 0.52f
     )
-    val doneJob = SocialUploadJobStatus(
-      jobId = "test_done",
-      platform = SocialPlatform.FACEBOOK,
-      clipTitle = "Finished Clip",
-      progressPercent = 100,
-      state = UploadJobState.PUBLISHED
-    )
-    SocialUploadStatusBus.upsertJob(activeJob)
-    SocialUploadStatusBus.upsertJob(doneJob)
-    assertTrue(SocialUploadStatusBus.jobs.value.any { it.jobId == "test_active" && it.progressPercent == 42 })
-    assertTrue(SocialUploadStatusBus.jobs.value.any { it.jobId == "test_done" })
+    val lW = landscapeRect[2] - landscapeRect[0]
+    val lH = landscapeRect[3] - landscapeRect[1]
+    assertEquals(0.36f, lW, 0.01f)
+    assertEquals(0.36f, lH, 0.01f)
 
-    SocialUploadStatusBus.dismissCompleted()
-    assertTrue(SocialUploadStatusBus.jobs.value.any { it.jobId == "test_active" })
-    assertFalse(SocialUploadStatusBus.jobs.value.any { it.jobId == "test_done" })
+    // Portrait 9:16 overlay inside 16:9 landscape main must not stretch or overflow vertically
+    val portraitInLandscape = PipVideoGlEffect.computePipUvRect(
+      mainWidth = 1280,
+      mainHeight = 720,
+      ovDisplayWidth = 720,
+      ovDisplayHeight = 1280,
+      scale = 0.40f,
+      anchorX = 0.52f,
+      anchorY = 0.52f
+    )
+    val pW = portraitInLandscape[2] - portraitInLandscape[0]
+    val pH = portraitInLandscape[3] - portraitInLandscape[1]
+    val renderedAspect = (pW * 1280f) / (pH * 720f)
+    assertEquals(720f / 1280f, renderedAspect, 0.02f)
+    assertTrue(portraitInLandscape[0] >= 0f && portraitInLandscape[2] <= 1f)
+    assertTrue(portraitInLandscape[1] >= 0f && portraitInLandscape[3] <= 1f)
+  }
+
+  @Test
+  fun proToolbarAndBackProtectionStringsArePopulatedInBothLanguages() {
+    val bn = com.example.ui.strings.stringsFor(com.example.ui.strings.AppLanguage.BENGALI)
+    val en = com.example.ui.strings.stringsFor(com.example.ui.strings.AppLanguage.ENGLISH)
+    assertTrue(bn.pressBackAgainToExit.isNotBlank())
+    assertTrue(en.pressBackAgainToExit.isNotBlank())
+    assertTrue(bn.closeProjectConfirmTitle.isNotBlank())
+    assertTrue(en.closeProjectConfirmTitle.isNotBlank())
+    assertEquals("Audio", en.proToolAudio)
+    assertEquals("Volume", en.proToolVolume)
+    assertEquals("Ducking", en.proToolFadeDuck)
+    assertEquals("Next", en.nextButton)
   }
 }

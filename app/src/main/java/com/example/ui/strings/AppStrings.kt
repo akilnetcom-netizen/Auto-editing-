@@ -5,774 +5,764 @@ enum class AppLanguage(val code: String, val badge: String) {
     ENGLISH("en", "EN")
 }
 
-data class UiStrings(
-    val appTitle: String,
-    val offlineBadge: String,
-    val navStudio: String,
-    val navExports: String,
-    val modeAuto: String,
-    val modeManual: String,
-    val heroTitle: String,
-    val heroSubtitle: String,
-    val selectVideoButton: String,
-    val changeVideoButton: String,
-    val addClipButton: String,
-    val stepPick: String,
-    val stepAutoEdit: String,
-    val stepFastRender: String,
-    val presetsSectionTitle: String,
-    val presetNewsDocTitle: String,
-    val presetNewsDocDesc: String,
-    val presetAutoRemixTitle: String,
-    val presetAutoRemixDesc: String,
-    val presetCartoon2DTitle: String,
-    val presetCartoon2DDesc: String,
-    val presetReelsTitle: String,
-    val presetReelsDesc: String,
-    val presetTurboTitle: String,
-    val presetTurboDesc: String,
-    val presetMuteVisualTitle: String,
-    val presetMuteVisualDesc: String,
-    val presetCustomTitle: String,
-    val presetCustomDesc: String,
-    val previewWithEffects: String,
-    val originalPreview: String,
-    val fineTuneTitle: String,
-    val visualStyleLabel: String,
-    val styleNone: String,
-    val styleCartoon2D: String,
-    val styleAnimeCel: String,
-    val styleComicInk: String,
-    val edgeStrengthLabel: String,
-    val vignetteLabel: String,
-    val dynamicMotionLabel: String,
-    val trimRangeLabel: String,
-    val zoomLabel: String,
-    val mirrorLabel: String,
-    val tiltLabel: String,
-    val speedLabel: String,
-    val pitchLabel: String,
-    val origAudioVolLabel: String,
-    val aspectLabel: String,
-    val aspectOriginal: String,
-    val aspectVertical: String,
-    val aspectLandscape: String,
-    val aspectSquare: String,
-    val colorGradeLabel: String,
-    val gradeNatural: String,
-    val gradeWarm: String,
-    val gradeVivid: String,
-    val gradeCool: String,
-    val gradeCrisp: String,
-    val audioModeLabel: String,
-    val audioPitchShift: String,
-    val audioMute: String,
-    val audioOriginal: String,
-    val overlayTextLabel: String,
-    val overlayTextPlaceholder: String,
-    val renderQualityLabel: String,
-    val quality480p: String,
-    val quality720p: String,
-    val quality1080p: String,
-    val startAutoRender: String,
-    val startManualRender: String,
-    val renderingTitle: String,
-    val renderingSubtitle: String,
-    val backgroundRenderHint: String,
-    val cancelRender: String,
-    val renderSuccessTitle: String,
-    val renderTimeLabel: String,
-    val outputSizeLabel: String,
-    val playOutput: String,
-    val saveToGallery: String,
-    val savedToGalleryToast: String,
-    val shareOutput: String,
-    val renderAnother: String,
-    val renderErrorTitle: String,
-    val retryRender: String,
-    val exportsTitle: String,
-    val exportsEmptyTitle: String,
-    val exportsEmptyDesc: String,
-    val exportsCountSuffix: String,
-    val deleteConfirmTitle: String,
-    val deleteConfirmBody: String,
-    val deleteAction: String,
-    val cancelAction: String,
-    val playerTitle: String,
-    val appliedEditsTitle: String,
-    val metadataStrippedNote: String,
-    // Manual Pro Timeline & Tools
-    val timelineVideoTrack: String,
-    val timelineOverlayTrack: String,
-    val timelineAudioTrack1: String,
-    val timelineAudioTrack2: String,
-    val splitAtPlayhead: String,
-    val deleteClipBtn: String,
-    val transitionTitle: String,
-    val transNone: String,
-    val transFade: String,
-    val transFlash: String,
-    val transZoom: String,
-    val transWipe: String,
-    val toolCutTrans: String,
-    val toolAudioMic: String,
-    val toolFxCartoon: String,
-    val toolTextAnim: String,
-    val toolBlurChroma: String,
-    val toolFormat: String,
-    val addAudioTrack1: String,
-    val addAudioTrack2: String,
-    val recordVoiceBtn: String,
-    val stopRecordBtn: String,
-    val dragAudioHint: String,
-    val switchTrackBtn: String,
-    val clipVolumeLabel: String,
-    val addTextBtn: String,
-    val textInputPlaceholder: String,
-    val textAnimLabel: String,
-    val animStatic: String,
-    val animFade: String,
-    val animPop: String,
-    val animSlide: String,
-    val watermarkBlurTitle: String,
-    val blurEnableLabel: String,
-    val blurPosXLabel: String,
-    val blurPosYLabel: String,
-    val blurSizeLabel: String,
-    val blurStrengthLabel: String,
-    val overlayVideoTitle: String,
-    val pickOverlayVideoBtn: String,
-    val removeOverlayBtn: String,
-    val overlayScaleLabel: String,
-    val chromaKeyLabel: String,
-    val chromaColorGreen: String,
-    val chromaColorBlue: String,
-    val chromaColorBlack: String,
-    val chromaSimilarityLabel: String,
-    val micPermissionDenied: String,
-    // Advanced Mobile Lite Features
-    val speedCurveLabel: String,
-    val curveConstant: String,
-    val curveHeroSlow: String,
-    val curveRampIn: String,
-    val curveRampOut: String,
-    val curveBeatPulse: String,
-    val keyframeMotionTitle: String,
-    val motionNone: String,
-    val motionZoomIn: String,
-    val motionZoomOut: String,
-    val motionPanLR: String,
-    val motionPanUD: String,
-    val motionCustom: String,
-    val motionStartZoom: String,
-    val motionEndZoom: String,
-    val audioDuckingLabel: String,
-    val audioDuckLevelLabel: String,
-    val noiseReductionLabel: String,
-    val noiseStrengthLabel: String,
-    val clipNoiseCleanLabel: String,
-    val toolStickerPng: String,
-    val stickerSectionTitle: String,
-    val pickCustomPngBtn: String,
-    val builtinStickersLabel: String,
-    val stickerScaleLabel: String,
-    val stickerOpacityLabel: String,
-    val stickerDragHint: String,
-    // Turn 7 News/Doc, Corner Crop, Auto BG Remove, Online Packs, Default Logo & Overlay Motion
-    val autoCornerCropLabel: String,
-    val cornerCropMarginLabel: String,
-    val autoCornerLogoDetectedToast: String,
-    val autoBgRemoveLabel: String,
-    val bgModeNone: String,
-    val bgModeStudioBlur: String,
-    val bgModeDarkStudio: String,
-    val bgModeGreenScreen: String,
-    val overlayAutoBgLabel: String,
-    val sfxSectionTitle: String,
-    val openOnlineSfxBtn: String,
-    val sfxNewsAlert: String,
-    val sfxWhoosh: String,
-    val sfxPopClick: String,
-    val sfxShutter: String,
-    val sfxBassHit: String,
-    val sfxRiser: String,
-    val onlineGifSectionBtn: String,
-    val onlineGifTitle: String,
-    val onlineSfxTitle: String,
-    val searchOnlineHint: String,
-    val catAll: String,
-    val catNews: String,
-    val catReaction: String,
-    val catArrows: String,
-    val loadingPack: String,
-    val emptyOnlineResults: String,
-    val retryPackLoad: String,
-    val assetAddedToast: String,
-    val defaultLogoTitle: String,
-    val setDefaultLogoBtn: String,
-    val applyDefaultLogoBtn: String,
-    val clearDefaultLogoBtn: String,
-    val autoApplyLogoLabel: String,
-    val cornerTopRight: String,
-    val cornerTopLeft: String,
-    val cornerBottomRight: String,
-    val cornerBottomLeft: String,
-    val defaultLogoSavedToast: String,
-    val motionKenBurns: String,
-    val motionStartPanX: String,
-    val motionEndPanX: String,
-    val overlayMotionLabel: String,
-    val overlayAnimNone: String,
-    val overlayAnimPulse: String,
-    val overlayAnimFloat: String,
-    val overlayAnimSlide: String,
-    val overlayAnimBounce: String,
-    // Turn 8: Optional Direct Auto-Publish (YouTube & Facebook Page)
-    val autoPublishTitle: String,
-    val autoPublishSubtitle: String,
-    val skipGallerySaveLabel: String,
-    val connectYouTubeBtn: String,
-    val connectFacebookBtn: String,
-    val disconnectBtn: String,
-    val connectedPrefix: String,
-    val autoUploadYouTubeToggle: String,
-    val autoUploadFacebookToggle: String,
-    val youtubePrivacyLabel: String,
-    val privacyPublic: String,
-    val privacyUnlisted: String,
-    val privacyPrivate: String,
-    val pubTitlePrefixLabel: String,
-    val pubTitlePrefixPlaceholder: String,
-    val oauthYouTubeConfigHint: String,
-    val oauthFacebookConfigHint: String,
-    val pickFbPageTitle: String,
-    val uploadQueuedBadge: String,
-    val uploadingBadge: String,
-    val publishedBadge: String,
-    val uploadFailedBadge: String,
-    val directPublishStartedToast: String,
-    val ytConnectedToast: String,
-    val fbConnectedToast: String,
-    val directAutoUploadQueuedNote: String,
-    val dismissJobsBtn: String,
-    val easyModeTitle: String,
-    val easyModeDesc: String,
-    val quickSendYouTubeLabel: String,
-    val quickSendFacebookLabel: String,
-    val appReadyBadge: String,
-    val appChooserFallbackBadge: String,
-    val advancedApiSectionLabel: String
-)
+interface UiStrings {
+    val appTitle: String
+    val offlineBadge: String
+    val navStudio: String
+    val navExports: String
+    val modeAuto: String
+    val modeManual: String
+    val heroTitle: String
+    val heroSubtitle: String
+    val selectVideoButton: String
+    val changeVideoButton: String
+    val addClipButton: String
+    val stepPick: String
+    val stepAutoEdit: String
+    val stepFastRender: String
+    val presetsSectionTitle: String
+    val presetNewsDocTitle: String
+    val presetNewsDocDesc: String
+    val presetAutoRemixTitle: String
+    val presetAutoRemixDesc: String
+    val presetCartoon2DTitle: String
+    val presetCartoon2DDesc: String
+    val presetReelsTitle: String
+    val presetReelsDesc: String
+    val presetTurboTitle: String
+    val presetTurboDesc: String
+    val presetMuteVisualTitle: String
+    val presetMuteVisualDesc: String
+    val presetCustomTitle: String
+    val presetCustomDesc: String
+    val previewWithEffects: String
+    val originalPreview: String
+    val fineTuneTitle: String
+    val visualStyleLabel: String
+    val styleNone: String
+    val styleCartoon2D: String
+    val styleAnimeCel: String
+    val styleComicInk: String
+    val edgeStrengthLabel: String
+    val vignetteLabel: String
+    val dynamicMotionLabel: String
+    val trimRangeLabel: String
+    val zoomLabel: String
+    val mirrorLabel: String
+    val tiltLabel: String
+    val speedLabel: String
+    val pitchLabel: String
+    val origAudioVolLabel: String
+    val aspectLabel: String
+    val aspectOriginal: String
+    val aspectVertical: String
+    val aspectLandscape: String
+    val aspectSquare: String
+    val colorGradeLabel: String
+    val gradeNatural: String
+    val gradeWarm: String
+    val gradeVivid: String
+    val gradeCool: String
+    val gradeCrisp: String
+    val audioModeLabel: String
+    val audioPitchShift: String
+    val audioMute: String
+    val audioOriginal: String
+    val overlayTextLabel: String
+    val overlayTextPlaceholder: String
+    val renderQualityLabel: String
+    val quality480p: String
+    val quality720p: String
+    val quality1080p: String
+    val startAutoRender: String
+    val startManualRender: String
+    val renderingTitle: String
+    val renderingSubtitle: String
+    val backgroundRenderHint: String
+    val cancelRender: String
+    val renderSuccessTitle: String
+    val renderTimeLabel: String
+    val outputSizeLabel: String
+    val playOutput: String
+    val saveToGallery: String
+    val savedToGalleryToast: String
+    val shareOutput: String
+    val renderAnother: String
+    val renderErrorTitle: String
+    val retryRender: String
+    val exportsTitle: String
+    val exportsEmptyTitle: String
+    val exportsEmptyDesc: String
+    val exportsCountSuffix: String
+    val deleteConfirmTitle: String
+    val deleteConfirmBody: String
+    val deleteAction: String
+    val cancelAction: String
+    val playerTitle: String
+    val appliedEditsTitle: String
+    val metadataStrippedNote: String
+    val timelineVideoTrack: String
+    val timelineOverlayTrack: String
+    val timelineAudioTrack1: String
+    val timelineAudioTrack2: String
+    val splitAtPlayhead: String
+    val deleteClipBtn: String
+    val transitionTitle: String
+    val transNone: String
+    val transFade: String
+    val transFlash: String
+    val transZoom: String
+    val transWipe: String
+    val toolCutTrans: String
+    val toolAudioMic: String
+    val toolFxCartoon: String
+    val toolTextAnim: String
+    val toolBlurChroma: String
+    val toolFormat: String
+    val addAudioTrack1: String
+    val addAudioTrack2: String
+    val recordVoiceBtn: String
+    val stopRecordBtn: String
+    val dragAudioHint: String
+    val switchTrackBtn: String
+    val clipVolumeLabel: String
+    val addTextBtn: String
+    val textInputPlaceholder: String
+    val textAnimLabel: String
+    val animStatic: String
+    val animFade: String
+    val animPop: String
+    val animSlide: String
+    val watermarkBlurTitle: String
+    val blurEnableLabel: String
+    val blurPosXLabel: String
+    val blurPosYLabel: String
+    val blurSizeLabel: String
+    val blurStrengthLabel: String
+    val overlayVideoTitle: String
+    val pickOverlayVideoBtn: String
+    val removeOverlayBtn: String
+    val overlayScaleLabel: String
+    val chromaKeyLabel: String
+    val chromaColorGreen: String
+    val chromaColorBlue: String
+    val chromaColorBlack: String
+    val chromaSimilarityLabel: String
+    val micPermissionDenied: String
+    val speedCurveLabel: String
+    val curveConstant: String
+    val curveHeroSlow: String
+    val curveRampIn: String
+    val curveRampOut: String
+    val curveBeatPulse: String
+    val keyframeMotionTitle: String
+    val motionNone: String
+    val motionZoomIn: String
+    val motionZoomOut: String
+    val motionPanLR: String
+    val motionPanUD: String
+    val motionCustom: String
+    val motionStartZoom: String
+    val motionEndZoom: String
+    val audioDuckingLabel: String
+    val audioDuckLevelLabel: String
+    val noiseReductionLabel: String
+    val noiseStrengthLabel: String
+    val clipNoiseCleanLabel: String
+    val toolStickerPng: String
+    val stickerSectionTitle: String
+    val pickCustomPngBtn: String
+    val builtinStickersLabel: String
+    val stickerScaleLabel: String
+    val stickerOpacityLabel: String
+    val stickerDragHint: String
+    val autoCornerCropLabel: String
+    val cornerCropMarginLabel: String
+    val autoCornerLogoDetectedToast: String
+    val autoBgRemoveLabel: String
+    val bgModeNone: String
+    val bgModeStudioBlur: String
+    val bgModeDarkStudio: String
+    val bgModeGreenScreen: String
+    val overlayAutoBgLabel: String
+    val sfxSectionTitle: String
+    val openOnlineSfxBtn: String
+    val sfxNewsAlert: String
+    val sfxWhoosh: String
+    val sfxPopClick: String
+    val sfxShutter: String
+    val sfxBassHit: String
+    val sfxRiser: String
+    val onlineGifSectionBtn: String
+    val onlineGifTitle: String
+    val onlineSfxTitle: String
+    val searchOnlineHint: String
+    val catAll: String
+    val catNews: String
+    val catReaction: String
+    val catArrows: String
+    val loadingPack: String
+    val emptyOnlineResults: String
+    val retryPackLoad: String
+    val assetAddedToast: String
+    val defaultLogoTitle: String
+    val setDefaultLogoBtn: String
+    val applyDefaultLogoBtn: String
+    val clearDefaultLogoBtn: String
+    val autoApplyLogoLabel: String
+    val cornerTopRight: String
+    val cornerTopLeft: String
+    val cornerBottomRight: String
+    val cornerBottomLeft: String
+    val defaultLogoSavedToast: String
+    val motionKenBurns: String
+    val motionStartPanX: String
+    val motionEndPanX: String
+    val overlayMotionLabel: String
+    val overlayAnimNone: String
+    val overlayAnimPulse: String
+    val overlayAnimFloat: String
+    val overlayAnimSlide: String
+    val overlayAnimBounce: String
+    val newProjectDropdown: String
+    val nextButton: String
+    val toggleEffectPreview: String
+    val proToolAudio: String
+    val proToolText: String
+    val proToolVoice: String
+    val proToolOverlay: String
+    val proToolCutout: String
+    val proToolFilters: String
+    val proToolEffects: String
+    val proToolAdjust: String
+    val proToolSticker: String
+    val proToolSfx: String
+    val proToolPresets: String
+    val proToolBlur: String
+    val proToolFormat: String
+    val proToolSplit: String
+    val proToolVolume: String
+    val proToolFadeDuck: String
+    val proToolNoiseClean: String
+    val proToolTrackSwitch: String
+    val proToolCopy: String
+    val proToolDelete: String
+    val proToolSpeed: String
+    val proToolTrim: String
+    val proToolTransition: String
+    val closeProjectConfirmTitle: String
+    val closeProjectConfirmBody: String
+    val closeProjectStayBtn: String
+    val closeProjectLeaveBtn: String
+    val pressBackAgainToExit: String
+    val doneBtnLabel: String
+}
 
-val BengaliStrings = UiStrings(
-    appTitle = "ClipShift",
-    offlineBadge = "অফলাইন প্রো",
-    navStudio = "স্টুডিও",
-    navExports = "আউটপুট",
-    modeAuto = "অটো এডিট",
-    modeManual = "ম্যানুয়াল প্রো",
-    heroTitle = "এক ক্লিকেই অটো এডিট অথবা ফুল ম্যানুয়াল প্রো স্টুডিও",
-    heroSubtitle = "যেকোনো ভিডিও ইনপুট দিন — অটো রিমিক্স, 2D কার্টুন, মাল্টিপল কাট, ট্রানজিশন, ডুয়াল অডিও ট্র্যাক, ভয়েস রেকর্ড, লোগো ব্লার ও ক্রোমা কি সবকিছুই অফলাইনে চলবে।",
-    selectVideoButton = "ভিডিও সিলেক্ট করুন",
-    changeVideoButton = "নতুন প্রজেক্ট",
-    addClipButton = "+ ক্লিপ যোগ",
-    stepPick = "১. ভিডিও দিন",
-    stepAutoEdit = "২. এডিট ও ইফেক্ট",
-    stepFastRender = "৩. ব্যাকগ্রাউন্ড রেন্ডার",
-    presetsSectionTitle = "অটো-এডিট প্রিসেট",
-    presetNewsDocTitle = "নিউজ ও ডকুমেন্টারি অটো",
-    presetNewsDocDesc = "অটো কর্নার লোগো ক্রপ • নয়েজ ক্লিন • মিরর • +৪% পিচ • ১.০৫x",
-    presetAutoRemixTitle = "অটো রিমিক্স প্রো",
-    presetAutoRemixDesc = "১.০৮x জুম • মিরর • ওয়ার্ম টোন • ১.০৫x স্পিড • +৪% পিচ",
-    presetCartoon2DTitle = "2D কার্টুন স্টুডিও",
-    presetCartoon2DDesc = "GPU সেল-শেডিং • ইঙ্ক আউটলাইন • ১.০৬x জুম • +৫% পিচ",
-    presetReelsTitle = "রিলস / শর্টস ৯:১৬",
-    presetReelsDesc = "৯:১৬ ক্রপ • ১.০৫x জুম • ভিভিড কালার • ১.০৬x স্পিড",
-    presetTurboTitle = "সুপার ফাস্ট ৪৮০p",
-    presetTurboDesc = "দ্রুততম হার্ডওয়্যার রেন্ডার • ১.০৬x জুম • মিরর • +২% পিচ",
-    presetMuteVisualTitle = "মিউট ও ভিজ্যুয়াল",
-    presetMuteVisualDesc = "অডিও রিমুভ • ১.১০x জুম • মিরর • কুল স্টুডিও",
-    presetCustomTitle = "কাস্টম এডিট",
-    presetCustomDesc = "নিজের মতো কার্টুন, ট্রিম, স্পিড ও কালার সেট করুন",
-    previewWithEffects = "এডিট প্রিভিউ",
-    originalPreview = "অরিজিনাল",
-    fineTuneTitle = "বিস্তারিত এডিট কন্ট্রোল",
-    visualStyleLabel = "ভিজ্যুয়াল স্টাইল (GPU শেডার)",
-    styleNone = "সাধারণ",
-    styleCartoon2D = "2D কার্টুন",
-    styleAnimeCel = "অ্যানিমে",
-    styleComicInk = "কমিক ইঙ্ক",
-    edgeStrengthLabel = "কার্টুন আউটলাইন স্ট্রোক",
-    vignetteLabel = "সিনেমা ভিগনেট",
-    dynamicMotionLabel = "ডায়নামিক জুম মোশন",
-    trimRangeLabel = "ক্লিপ ট্রিম (শুরু - শেষ)",
-    zoomLabel = "স্মার্ট জুম / ক্রপ",
-    mirrorLabel = "হরিজন্টাল মিরর (Flip)",
-    tiltLabel = "মাইক্রো টিল্ট (Rotation)",
-    speedLabel = "ক্লিপ স্পিড",
-    pitchLabel = "অডিও পিচ শিফট",
-    origAudioVolLabel = "মূল ভিডিও ভলিউম",
-    aspectLabel = "ফ্রেম রেশিও",
-    aspectOriginal = "অরিজিনাল",
-    aspectVertical = "৯:১৬",
-    aspectLandscape = "১৬:৯",
-    aspectSquare = "১:১",
-    colorGradeLabel = "কালার গ্রেডিং",
-    gradeNatural = "ন্যাচারাল",
-    gradeWarm = "ওয়ার্ম",
-    gradeVivid = "ভিভিড",
-    gradeCool = "কুল",
-    gradeCrisp = "ক্রিস্প",
-    audioModeLabel = "মূল অডিও মোড",
-    audioPitchShift = "পিচ + স্পিড",
-    audioMute = "মিউট (নো অডিও)",
-    audioOriginal = "সাধারণ",
-    overlayTextLabel = "ক্রিয়েটর ওয়াটারমার্ক (ঐচ্ছিক)",
-    overlayTextPlaceholder = "যেমন: @MyChannel",
-    renderQualityLabel = "এক্সপোর্ট ফরম্যাট / রেজোলিউশন",
-    quality480p = "480p (সুপার ফাস্ট)",
-    quality720p = "720p HD",
-    quality1080p = "1080p Full HD",
-    startAutoRender = "অটো এডিট ও রেন্ডার করুন",
-    startManualRender = "প্রোজেক্ট এক্সপোর্ট ও রেন্ডার",
-    renderingTitle = "ব্যাকগ্রাউন্ড রেন্ডারিং চলছে...",
-    renderingSubtitle = "অন্য অ্যাপ চালালেও রেন্ডার চালু থাকবে",
-    backgroundRenderHint = "নোটিফিকেশনে লাইভ % দেখা যাবে",
-    cancelRender = "বাতিল করুন",
-    renderSuccessTitle = "আউটপুট ভিডিও প্রস্তুত!",
-    renderTimeLabel = "রেন্ডার সময়",
-    outputSizeLabel = "ফাইল সাইজ",
-    playOutput = "চালু করুন",
-    saveToGallery = "গ্যালারিতে সেভ",
-    savedToGalleryToast = "গ্যালারির Movies/ClipShift ফোল্ডারে সেভ হয়েছে",
-    shareOutput = "শেয়ার",
-    renderAnother = "নতুন রেন্ডার",
-    renderErrorTitle = "রেন্ডার সম্পন্ন হয়নি",
-    retryRender = "আবার চেষ্টা করুন",
-    exportsTitle = "রেন্ডার করা ভিডিওসমূহ",
-    exportsEmptyTitle = "এখনো কোনো ভিডিও রেন্ডার হয়নি",
-    exportsEmptyDesc = "স্টুডিও ট্যাব থেকে ভিডিও সিলেক্ট করে অটো বা ম্যানুয়াল প্রো মোডে রেন্ডার করুন।",
-    exportsCountSuffix = "টি ভিডিও",
-    deleteConfirmTitle = "ভিডিও মুছে ফেলবেন?",
-    deleteConfirmBody = "এটি অ্যাপের লোকাল স্টোরেজ থেকে আউটপুট ফাইলটি মুছে ফেলবে।",
-    deleteAction = "মুছুন",
-    cancelAction = "না",
-    playerTitle = "আউটপুট প্লেয়ার",
-    appliedEditsTitle = "প্রয়োগ করা এডিটসমূহ",
-    metadataStrippedNote = "ক্লিন MP4 কন্টেইনার • ব্যাকগ্রাউন্ড হার্ডওয়্যার এক্সপোর্ট",
-    timelineVideoTrack = "ভিডিও ট্র্যাক",
-    timelineOverlayTrack = "ওভারলে / PiP",
-    timelineAudioTrack1 = "অডিও ট্র্যাক ১ (মিউজিক)",
-    timelineAudioTrack2 = "অডিও ট্র্যাক ২ (ভয়েস/লেয়ার)",
-    splitAtPlayhead = "কাট (Split)",
-    deleteClipBtn = "মুছুন",
-    transitionTitle = "ক্লিপ ট্রানজিশন",
-    transNone = "নেই",
-    transFade = "ফেড ব্ল্যাক",
-    transFlash = "হোয়াইট ফ্ল্যাশ",
-    transZoom = "জুম কাট",
-    transWipe = "স্লাইড ওয়াইপ",
-    toolCutTrans = "কাট ও ট্রানজিশন",
-    toolAudioMic = "অডিও ও মাইক",
-    toolFxCartoon = "কার্টুন ও ইফেক্ট",
-    toolTextAnim = "টেক্সট ও অ্যানিমেশন",
-    toolBlurChroma = "ব্লার ও ক্রোমা",
-    toolFormat = "রেশিও ও সেভ",
-    addAudioTrack1 = "+ ট্র্যাক ১ অডিও",
-    addAudioTrack2 = "+ ট্র্যাক ২ (ওপরের লেয়ার)",
-    recordVoiceBtn = "ভয়েস রেকর্ড",
-    stopRecordBtn = "রেকর্ড থামান ও যোগ করুন",
-    dragAudioHint = "অডিও ব্লক ডানে-বামে ড্র্যাগ করে পজিশন বদলান বা লেয়ার সুইচ করুন",
-    switchTrackBtn = "ট্র্যাক বদলান",
-    clipVolumeLabel = "অডিও ভলিউম",
-    addTextBtn = "টেক্সট যোগ করুন",
-    textInputPlaceholder = "ভিডিওর টেক্সট লিখুন…",
-    textAnimLabel = "টেক্সট অ্যানিমেশন",
-    animStatic = "স্থির",
-    animFade = "ফেড ইন",
-    animPop = "পপ জুম",
-    animSlide = "স্লাইড আপ",
-    watermarkBlurTitle = "লোগো / ওয়াটারমার্ক ব্লার",
-    blurEnableLabel = "ব্লার মাস্ক চালু করুন",
-    blurPosXLabel = "ব্লার আনুভূমিক (X)",
-    blurPosYLabel = "ব্লার উল্লম্ব (Y)",
-    blurSizeLabel = "ব্লার বক্স সাইজ",
-    blurStrengthLabel = "ব্লার গাঢ়তা",
-    overlayVideoTitle = "ওভারলে ভিডিও ও ক্রোমা কি",
-    pickOverlayVideoBtn = "+ ওভারলে ভিডিও দিন",
-    removeOverlayBtn = "ওভারলে সরান",
-    overlayScaleLabel = "ওভারলে সাইজ",
-    chromaKeyLabel = "ক্রোমা কি (ব্যাকগ্রাউন্ড রিমুভ)",
-    chromaColorGreen = "সবুজ (Green)",
-    chromaColorBlue = "নীল (Blue)",
-    chromaColorBlack = "কালো (Black)",
-    chromaSimilarityLabel = "ক্রোমা সেন্সিটিভিটি",
-    micPermissionDenied = "ভয়েস রেকর্ড করতে মাইক্রোফোন পারমিশন প্রয়োজন",
-    speedCurveLabel = "স্পিড কার্ভ (স্লো-মো র‍্যাম্প)",
-    curveConstant = "সাধারণ",
-    curveHeroSlow = "হিরো স্লো-মো",
-    curveRampIn = "ফাস্ট → স্লো",
-    curveRampOut = "স্লো → ফাস্ট",
-    curveBeatPulse = "বিট পালস",
-    keyframeMotionTitle = "কী-ফ্রেম মোশন (প্যান / জুম ট্র্যাকিং)",
-    motionNone = "স্থির",
-    motionZoomIn = "জুম ইন",
-    motionZoomOut = "জুম আউট",
-    motionPanLR = "বাম → ডান",
-    motionPanUD = "উপর → নিচ",
-    motionCustom = "কাস্টম",
-    motionStartZoom = "শুরু জুম",
-    motionEndZoom = "শেষ জুম",
-    audioDuckingLabel = "অটো অডিও ডাকিং (ভয়েসে মিউজিক কমবে)",
-    audioDuckLevelLabel = "ডাকিং লেভেল (মিউজিক)",
-    noiseReductionLabel = "নয়েজ রিডাকশন (মূল অডিও)",
-    noiseStrengthLabel = "নয়েজ ফিল্টার মাত্রা",
-    clipNoiseCleanLabel = "ক্লিপ নয়েজ ক্লিন",
-    toolStickerPng = "স্টিকার/PNG",
-    stickerSectionTitle = "কাস্টম PNG ও স্টুডিও স্টিকার",
-    pickCustomPngBtn = "+ গ্যালারি থেকে PNG / লোগো দিন",
-    builtinStickersLabel = "কুইক স্টুডিও স্টিকার",
-    stickerScaleLabel = "স্টিকার সাইজ",
-    stickerOpacityLabel = "স্বচ্ছতা (Opacity)",
-    stickerDragHint = "প্রিভিউ স্ক্রিনে DRAG বক্স টেনে স্টিকারের পজিশন ঠিক করুন",
-    autoCornerCropLabel = "অটো কর্নার লোগো ক্রপ (লোগো কাটবে)",
-    cornerCropMarginLabel = "কর্নার ক্রপ মার্জিন",
-    autoCornerLogoDetectedToast = "ভিডিওর কোণায় লোগো শনাক্ত হয়েছে — অটো ক্রপ চালু!",
-    autoBgRemoveLabel = "অটো ব্যাকগ্রাউন্ড রিমুভ (অফলাইন)",
-    bgModeNone = "স্বাভাবিক",
-    bgModeStudioBlur = "স্টুডিও ব্লার",
-    bgModeDarkStudio = "ডার্ক স্টুডিও",
-    bgModeGreenScreen = "গ্রিন স্ক্রিন",
-    overlayAutoBgLabel = "অটো ব্যাকগ্রাউন্ড রিমুভ (PiP কাটআউট)",
-    sfxSectionTitle = "সাউন্ড ইফেক্টস (SFX & অনলাইন)",
-    openOnlineSfxBtn = "+ অনলাইন SFX প্যাক",
-    sfxNewsAlert = "নিউজ অ্যালার্ট",
-    sfxWhoosh = "হুশ (Whoosh)",
-    sfxPopClick = "পপ ক্লিক",
-    sfxShutter = "ক্যামেরা শাটার",
-    sfxBassHit = "বেস হিট",
-    sfxRiser = "রাইজার সুইশ",
-    onlineGifSectionBtn = "+ অনলাইন স্টিকার ও GIF প্যাক",
-    onlineGifTitle = "অনলাইন স্টিকার ও অ্যানিমেটেড GIF",
-    onlineSfxTitle = "অনলাইন সাউন্ড ইফেক্টস প্যাক",
-    searchOnlineHint = "খুঁজুন (যেমন: news, arrow, whoosh)…",
-    catAll = "সব",
-    catNews = "নিউজ",
-    catReaction = "রিঅ্যাকশন",
-    catArrows = "তীর/চিহ্ন",
-    loadingPack = "লোড হচ্ছে…",
-    emptyOnlineResults = "কোনো আইটেম পাওয়া যায়নি",
-    retryPackLoad = "আবার চেষ্টা করুন",
-    assetAddedToast = "টাইমলাইনে যোগ হয়েছে",
-    defaultLogoTitle = "ডিফল্ট চ্যানেল লোগো (স্থায়ী)",
-    setDefaultLogoBtn = "লোগো সেট / বদলান",
-    applyDefaultLogoBtn = "এখনই যোগ করুন",
-    clearDefaultLogoBtn = "লোগো মুছুন",
-    autoApplyLogoLabel = "প্রতি ভিডিওতে অটো লোগো বসবে",
-    cornerTopRight = "উপর-ডান",
-    cornerTopLeft = "উপর-বাম",
-    cornerBottomRight = "নিচ-ডান",
-    cornerBottomLeft = "নিচ-বাম",
-    defaultLogoSavedToast = "ডিফল্ট চ্যানেল লোগো সেভ হয়েছে!",
-    motionKenBurns = "কেন-বার্নস ডকু",
-    motionStartPanX = "শুরু প্যান X",
-    motionEndPanX = "শেষ প্যান X",
-    overlayMotionLabel = "স্টিকার / লোগো কী-ফ্রেম অ্যানিমেশন",
-    overlayAnimNone = "স্থির",
-    overlayAnimPulse = "পালস",
-    overlayAnimFloat = "ফ্লোট",
-    overlayAnimSlide = "স্লাইড ইন",
-    overlayAnimBounce = "পপ বাউন্স",
-    autoPublishTitle = "ডাইরেক্ট অটো-আপলোড (YouTube ও FB পেজ)",
-    autoPublishSubtitle = "একবার কানেক্ট করলে রেন্ডারের পর সেভ ছাড়াই ব্যাকগ্রাউন্ডে অটো আপলোড হবে (কোনো লোডিং ছাড়া)",
-    skipGallerySaveLabel = "গ্যালারিতে সেভ না করে সরাসরি আপলোড",
-    connectYouTubeBtn = "YouTube চ্যানেল কানেক্ট",
-    connectFacebookBtn = "Facebook পেজ কানেক্ট",
-    disconnectBtn = "বিচ্ছিন্ন",
-    connectedPrefix = "কানেক্টেড:",
-    autoUploadYouTubeToggle = "YouTube অটো আপলোড",
-    autoUploadFacebookToggle = "Facebook পেজ অটো আপলোড",
-    youtubePrivacyLabel = "YouTube প্রাইভেসি",
-    privacyPublic = "Public",
-    privacyUnlisted = "Unlisted",
-    privacyPrivate = "Private",
-    pubTitlePrefixLabel = "ভিডিও টাইটেল প্রিফিক্স (ঐচ্ছিক)",
-    pubTitlePrefixPlaceholder = "যেমন: Daily News",
-    oauthYouTubeConfigHint = "YouTube কানেক্ট করতে AI Studio Secrets প্যানেলে YOUTUBE_OAUTH_CLIENT_ID সেট করুন",
-    oauthFacebookConfigHint = "Facebook কানেক্ট করতে AI Studio Secrets প্যানেলে FACEBOOK_APP_ID সেট করুন",
-    pickFbPageTitle = "আপলোডের জন্য Facebook পেজ বাছুন",
-    uploadQueuedBadge = "অপেক্ষমান",
-    uploadingBadge = "আপলোড হচ্ছে",
-    publishedBadge = "পাবলিশ হয়েছে",
-    uploadFailedBadge = "ব্যর্থ",
-    directPublishStartedToast = "ব্যাকগ্রাউন্ডে সরাসরি আপলোড শুরু হয়েছে",
-    ytConnectedToast = "YouTube চ্যানেল সফলভাবে কানেক্ট হয়েছে!",
-    fbConnectedToast = "Facebook পেজ সফলভাবে কানেক্ট হয়েছে!",
-    directAutoUploadQueuedNote = "গ্যালারি সেভ স্কিপ হয়েছে — ব্যাকগ্রাউন্ডে সরাসরি আপলোড হচ্ছে",
-    dismissJobsBtn = "সাফ করুন",
-    easyModeTitle = "সহজ মোড (কোনো API/সেটআপ ছাড়া)",
-    easyModeDesc = "ফোনে থাকা লগইন করা YouTube বা Facebook অ্যাপে রেন্ডারের পর সরাসরি ভিডিও খুলে যাবে",
-    quickSendYouTubeLabel = "সরাসরি YouTube অ্যাপে পাঠান",
-    quickSendFacebookLabel = "সরাসরি Facebook / পেজে পাঠান",
-    appReadyBadge = "অ্যাপ রেডি",
-    appChooserFallbackBadge = "শেয়ার মেনু",
-    advancedApiSectionLabel = "অ্যাডভান্সড: ব্যাকগ্রাউন্ড API অটো-আপলোড (ঐচ্ছিক)"
-)
+object BengaliStrings : UiStrings {
+    override val appTitle = "ClipShift"
+    override val offlineBadge = "অফলাইন প্রো"
+    override val navStudio = "স্টুডিও"
+    override val navExports = "আউটপুট"
+    override val modeAuto = "অটো এডিট"
+    override val modeManual = "ম্যানুয়াল প্রো"
+    override val heroTitle = "এক ক্লিকেই অটো এডিট অথবা ফুল ম্যানুয়াল প্রো স্টুডিও"
+    override val heroSubtitle = "যেকোনো ভিডিও ইনপুট দিন — অটো রিমিক্স, 2D কার্টুন, মাল্টিপল কাট, ট্রানজিশন, ডুয়াল অডিও ট্র্যাক, ভয়েস রেকর্ড, লোগো ব্লার ও ক্রোমা কি সবকিছুই অফলাইনে চলবে।"
+    override val selectVideoButton = "ভিডিও সিলেক্ট করুন"
+    override val changeVideoButton = "নতুন প্রজেক্ট"
+    override val addClipButton = "+ ক্লিপ যোগ"
+    override val stepPick = "১. ভিডিও দিন"
+    override val stepAutoEdit = "২. এডিট ও ইফেক্ট"
+    override val stepFastRender = "৩. ব্যাকগ্রাউন্ড রেন্ডার"
+    override val presetsSectionTitle = "অটো-এডিট প্রিসেট"
+    override val presetNewsDocTitle = "নিউজ ও ডকুমেন্টারি অটো"
+    override val presetNewsDocDesc = "অটো কর্নার লোগো ক্রপ • নয়েজ ক্লিন • মিরর • +৪% পিচ • ১.০৫x"
+    override val presetAutoRemixTitle = "অটো রিমিক্স প্রো"
+    override val presetAutoRemixDesc = "১.০৮x জুম • মিরর • ওয়ার্ম টোন • ১.০৫x স্পিড • +৪% পিচ"
+    override val presetCartoon2DTitle = "2D কার্টুন স্টুডিও"
+    override val presetCartoon2DDesc = "GPU সেল-শেডিং • ইঙ্ক আউটলাইন • ১.০৬x জুম • +৫% পিচ"
+    override val presetReelsTitle = "রিলস / শর্টস ৯:১৬"
+    override val presetReelsDesc = "৯:১৬ ক্রপ • ১.০৫x জুম • ভিভিড কালার • ১.০৬x স্পিড"
+    override val presetTurboTitle = "সুপার ফাস্ট ৪৮০p"
+    override val presetTurboDesc = "দ্রুততম হার্ডওয়্যার রেন্ডার • ১.০৬x জুম • মিরর • +২% পিচ"
+    override val presetMuteVisualTitle = "মিউট ও ভিজ্যুয়াল"
+    override val presetMuteVisualDesc = "অডিও রিমুভ • ১.১০x জুম • মিরর • কুল স্টুডিও"
+    override val presetCustomTitle = "কাস্টম এডিট"
+    override val presetCustomDesc = "নিজের মতো কার্টুন, ট্রিম, স্পিড ও কালার সেট করুন"
+    override val previewWithEffects = "এডিট প্রিভিউ"
+    override val originalPreview = "অরিজিনাল"
+    override val fineTuneTitle = "বিস্তারিত এডিট কন্ট্রোল"
+    override val visualStyleLabel = "ভিজ্যুয়াল স্টাইল (GPU শেডার)"
+    override val styleNone = "সাধারণ"
+    override val styleCartoon2D = "2D কার্টুন"
+    override val styleAnimeCel = "অ্যানিমে"
+    override val styleComicInk = "কমিক ইঙ্ক"
+    override val edgeStrengthLabel = "কার্টুন আউটলাইন স্ট্রোক"
+    override val vignetteLabel = "সিনেমা ভিগনেট"
+    override val dynamicMotionLabel = "ডায়নামিক জুম মোশন"
+    override val trimRangeLabel = "ক্লিপ ট্রিম (শুরু - শেষ)"
+    override val zoomLabel = "স্মার্ট জুম / ক্রপ"
+    override val mirrorLabel = "হরিজন্টাল মিরর (Flip)"
+    override val tiltLabel = "মাইক্রো টিল্ট (Rotation)"
+    override val speedLabel = "ক্লিপ স্পিড"
+    override val pitchLabel = "অডিও পিচ শিফট"
+    override val origAudioVolLabel = "মূল ভিডিও ভলিউম"
+    override val aspectLabel = "ফ্রেম রেশিও"
+    override val aspectOriginal = "অরিজিনাল"
+    override val aspectVertical = "৯:১৬"
+    override val aspectLandscape = "১৬:৯"
+    override val aspectSquare = "১:১"
+    override val colorGradeLabel = "কালার গ্রেডিং"
+    override val gradeNatural = "ন্যাচারাল"
+    override val gradeWarm = "ওয়ার্ম"
+    override val gradeVivid = "ভিভিড"
+    override val gradeCool = "কুল"
+    override val gradeCrisp = "ক্রিস্প"
+    override val audioModeLabel = "মূল অডিও মোড"
+    override val audioPitchShift = "পিচ + স্পিড"
+    override val audioMute = "মিউট (নো অডিও)"
+    override val audioOriginal = "সাধারণ"
+    override val overlayTextLabel = "ক্রিয়েটর ওয়াটারমার্ক (ঐচ্ছিক)"
+    override val overlayTextPlaceholder = "যেমন: @MyChannel"
+    override val renderQualityLabel = "এক্সপোর্ট ফরম্যাট / রেজোলিউশন"
+    override val quality480p = "480p (সুপার ফাস্ট)"
+    override val quality720p = "720p HD"
+    override val quality1080p = "1080p Full HD"
+    override val startAutoRender = "অটো এডিট ও রেন্ডার করুন"
+    override val startManualRender = "প্রোজেক্ট এক্সপোর্ট ও রেন্ডার"
+    override val renderingTitle = "ব্যাকগ্রাউন্ড রেন্ডারিং চলছে..."
+    override val renderingSubtitle = "অন্য অ্যাপ চালালেও রেন্ডার চালু থাকবে"
+    override val backgroundRenderHint = "নোটিফিকেশনে লাইভ % দেখা যাবে"
+    override val cancelRender = "বাতিল করুন"
+    override val renderSuccessTitle = "আউটপুট ভিডিও প্রস্তুত!"
+    override val renderTimeLabel = "রেন্ডার সময়"
+    override val outputSizeLabel = "ফাইল সাইজ"
+    override val playOutput = "চালু করুন"
+    override val saveToGallery = "গ্যালারিতে সেভ"
+    override val savedToGalleryToast = "গ্যালারির Movies/ClipShift ফোল্ডারে সেভ হয়েছে"
+    override val shareOutput = "শেয়ার"
+    override val renderAnother = "নতুন রেন্ডার"
+    override val renderErrorTitle = "রেন্ডার সম্পন্ন হয়নি"
+    override val retryRender = "আবার চেষ্টা করুন"
+    override val exportsTitle = "রেন্ডার করা ভিডিওসমূহ"
+    override val exportsEmptyTitle = "এখনো কোনো ভিডিও রেন্ডার হয়নি"
+    override val exportsEmptyDesc = "স্টুডিও ট্যাব থেকে ভিডিও সিলেক্ট করে অটো বা ম্যানুয়াল প্রো মোডে রেন্ডার করুন।"
+    override val exportsCountSuffix = "টি ভিডিও"
+    override val deleteConfirmTitle = "ভিডিও মুছে ফেলবেন?"
+    override val deleteConfirmBody = "এটি অ্যাপের লোকাল স্টোরেজ থেকে আউটপুট ফাইলটি মুছে ফেলবে।"
+    override val deleteAction = "মুছুন"
+    override val cancelAction = "না"
+    override val playerTitle = "আউটপুট প্লেয়ার"
+    override val appliedEditsTitle = "প্রয়োগ করা এডিটসমূহ"
+    override val metadataStrippedNote = "ক্লিন MP4 কন্টেইনার • ব্যাকগ্রাউন্ড হার্ডওয়্যার এক্সপোর্ট"
+    override val timelineVideoTrack = "ভিডিও ট্র্যাক"
+    override val timelineOverlayTrack = "ওভারলে / PiP"
+    override val timelineAudioTrack1 = "অডিও ট্র্যাক ১ (মিউজিক)"
+    override val timelineAudioTrack2 = "অডিও ট্র্যাক ২ (ভয়েস/লেয়ার)"
+    override val splitAtPlayhead = "কাট (Split)"
+    override val deleteClipBtn = "মুছুন"
+    override val transitionTitle = "ক্লিপ ট্রানজিশন"
+    override val transNone = "নেই"
+    override val transFade = "ফেড ব্ল্যাক"
+    override val transFlash = "হোয়াইট ফ্ল্যাশ"
+    override val transZoom = "জুম কাট"
+    override val transWipe = "স্লাইড ওয়াইপ"
+    override val toolCutTrans = "কাট ও ট্রানজিশন"
+    override val toolAudioMic = "অডিও ও মাইক"
+    override val toolFxCartoon = "কার্টুন ও ইফেক্ট"
+    override val toolTextAnim = "টেক্সট ও অ্যানিমেশন"
+    override val toolBlurChroma = "ব্লার ও ক্রোমা"
+    override val toolFormat = "রেশিও ও সেভ"
+    override val addAudioTrack1 = "+ ট্র্যাক ১ অডিও"
+    override val addAudioTrack2 = "+ ট্র্যাক ২ (ওপরের লেয়ার)"
+    override val recordVoiceBtn = "ভয়েস রেকর্ড"
+    override val stopRecordBtn = "রেকর্ড থামান ও যোগ করুন"
+    override val dragAudioHint = "অডিও ব্লক ডানে-বামে ড্র্যাগ করে পজিশন বদলান বা লেয়ার সুইচ করুন"
+    override val switchTrackBtn = "ট্র্যাক বদলান"
+    override val clipVolumeLabel = "অডিও ভলিউম"
+    override val addTextBtn = "টেক্সট যোগ করুন"
+    override val textInputPlaceholder = "ভিডিওর টেক্সট লিখুন…"
+    override val textAnimLabel = "টেক্সট অ্যানিমেশন"
+    override val animStatic = "স্থির"
+    override val animFade = "ফেড ইন"
+    override val animPop = "পপ জুম"
+    override val animSlide = "স্লাইড আপ"
+    override val watermarkBlurTitle = "লোগো / ওয়াটারমার্ক ব্লার"
+    override val blurEnableLabel = "ব্লার মাস্ক চালু করুন"
+    override val blurPosXLabel = "ব্লার আনুভূমিক (X)"
+    override val blurPosYLabel = "ব্লার উল্লম্ব (Y)"
+    override val blurSizeLabel = "ব্লার বক্স সাইজ"
+    override val blurStrengthLabel = "ব্লার গাঢ়তা"
+    override val overlayVideoTitle = "ওভারলে ভিডিও ও ক্রোমা কি"
+    override val pickOverlayVideoBtn = "+ ওভারলে ভিডিও দিন"
+    override val removeOverlayBtn = "ওভারলে সরান"
+    override val overlayScaleLabel = "ওভারলে সাইজ"
+    override val chromaKeyLabel = "ক্রোমা কি (ব্যাকগ্রাউন্ড রিমুভ)"
+    override val chromaColorGreen = "সবুজ (Green)"
+    override val chromaColorBlue = "নীল (Blue)"
+    override val chromaColorBlack = "কালো (Black)"
+    override val chromaSimilarityLabel = "ক্রোমা সেন্সিটিভিটি"
+    override val micPermissionDenied = "ভয়েস রেকর্ড করতে মাইক্রোফোন পারমিশন প্রয়োজন"
+    override val speedCurveLabel = "স্পিড কার্ভ (স্লো-মো র‍্যাম্প)"
+    override val curveConstant = "সাধারণ"
+    override val curveHeroSlow = "হিরো স্লো-মো"
+    override val curveRampIn = "ফাস্ট → স্লো"
+    override val curveRampOut = "স্লো → ফাস্ট"
+    override val curveBeatPulse = "বিট পালস"
+    override val keyframeMotionTitle = "কী-ফ্রেম মোশন (প্যান / জুম ট্র্যাকিং)"
+    override val motionNone = "স্থির"
+    override val motionZoomIn = "জুম ইন"
+    override val motionZoomOut = "জুম আউট"
+    override val motionPanLR = "বাম → ডান"
+    override val motionPanUD = "উপর → নিচ"
+    override val motionCustom = "কাস্টম"
+    override val motionStartZoom = "শুরু জুম"
+    override val motionEndZoom = "শেষ জুম"
+    override val audioDuckingLabel = "অটো অডিও ডাকিং (ভয়েসে মিউজিক কমবে)"
+    override val audioDuckLevelLabel = "ডাকিং লেভেল (মিউজিক)"
+    override val noiseReductionLabel = "নয়েজ রিডাকশন (মূল অডিও)"
+    override val noiseStrengthLabel = "নয়েজ ফিল্টার মাত্রা"
+    override val clipNoiseCleanLabel = "ক্লিপ নয়েজ ক্লিন"
+    override val toolStickerPng = "স্টিকার/PNG"
+    override val stickerSectionTitle = "কাস্টম PNG ও স্টুডিও স্টিকার"
+    override val pickCustomPngBtn = "+ গ্যালারি থেকে PNG / লোগো দিন"
+    override val builtinStickersLabel = "কুইক স্টুডিও স্টিকার"
+    override val stickerScaleLabel = "স্টিকার সাইজ"
+    override val stickerOpacityLabel = "স্বচ্ছতা (Opacity)"
+    override val stickerDragHint = "প্রিভিউ স্ক্রিনে DRAG বক্স টেনে স্টিকারের পজিশন ঠিক করুন"
+    override val autoCornerCropLabel = "অটো কর্নার লোগো ক্রপ (লোগো কাটবে)"
+    override val cornerCropMarginLabel = "কর্নার ক্রপ মার্জিন"
+    override val autoCornerLogoDetectedToast = "ভিডিওর কোণায় লোগো শনাক্ত হয়েছে — অটো ক্রপ চালু!"
+    override val autoBgRemoveLabel = "অটো ব্যাকগ্রাউন্ড রিমুভ (অফলাইন)"
+    override val bgModeNone = "স্বাভাবিক"
+    override val bgModeStudioBlur = "স্টুডিও ব্লার"
+    override val bgModeDarkStudio = "ডার্ক স্টুডিও"
+    override val bgModeGreenScreen = "গ্রিন স্ক্রিন"
+    override val overlayAutoBgLabel = "অটো ব্যাকগ্রাউন্ড রিমুভ (PiP কাটআউট)"
+    override val sfxSectionTitle = "সাউন্ড ইফেক্টস (SFX & অনলাইন)"
+    override val openOnlineSfxBtn = "+ অনলাইন SFX প্যাক"
+    override val sfxNewsAlert = "নিউজ অ্যালার্ট"
+    override val sfxWhoosh = "হুশ (Whoosh)"
+    override val sfxPopClick = "পপ ক্লিক"
+    override val sfxShutter = "ক্যামেরা শাটার"
+    override val sfxBassHit = "বেস হিট"
+    override val sfxRiser = "রাইজার সুইশ"
+    override val onlineGifSectionBtn = "+ অনলাইন স্টিকার ও GIF প্যাক"
+    override val onlineGifTitle = "অনলাইন স্টিকার ও অ্যানিমেটেড GIF"
+    override val onlineSfxTitle = "অনলাইন সাউন্ড ইফেক্টস প্যাক"
+    override val searchOnlineHint = "খুঁজুন (যেমন: news, arrow, whoosh)…"
+    override val catAll = "সব"
+    override val catNews = "নিউজ"
+    override val catReaction = "রিঅ্যাকশন"
+    override val catArrows = "তীর/চিহ্ন"
+    override val loadingPack = "লোড হচ্ছে…"
+    override val emptyOnlineResults = "কোনো আইটেম পাওয়া যায়নি"
+    override val retryPackLoad = "আবার চেষ্টা করুন"
+    override val assetAddedToast = "টাইমলাইনে যোগ হয়েছে"
+    override val defaultLogoTitle = "ডিফল্ট চ্যানেল লোগো (স্থায়ী)"
+    override val setDefaultLogoBtn = "লোগো সেট / বদলান"
+    override val applyDefaultLogoBtn = "এখনই যোগ করুন"
+    override val clearDefaultLogoBtn = "লোগো মুছুন"
+    override val autoApplyLogoLabel = "প্রতি ভিডিওতে অটো লোগো বসবে"
+    override val cornerTopRight = "উপর-ডান"
+    override val cornerTopLeft = "উপর-বাম"
+    override val cornerBottomRight = "নিচ-ডান"
+    override val cornerBottomLeft = "নিচ-বাম"
+    override val defaultLogoSavedToast = "ডিফল্ট চ্যানেল লোগো সেভ হয়েছে!"
+    override val motionKenBurns = "কেন-বার্নস ডকু"
+    override val motionStartPanX = "শুরু প্যান X"
+    override val motionEndPanX = "শেষ প্যান X"
+    override val overlayMotionLabel = "স্টিকার / লোগো কী-ফ্রেম অ্যানিমেশন"
+    override val overlayAnimNone = "স্থির"
+    override val overlayAnimPulse = "পালস"
+    override val overlayAnimFloat = "ফ্লোট"
+    override val overlayAnimSlide = "স্লাইড ইন"
+    override val overlayAnimBounce = "পপ বাউন্স"
+    override val newProjectDropdown = "নতুন প্রজেক্ট"
+    override val nextButton = "Next"
+    override val toggleEffectPreview = "ইফেক্ট প্রিভিউ"
+    override val proToolAudio = "Audio"
+    override val proToolText = "Text"
+    override val proToolVoice = "Voice"
+    override val proToolOverlay = "Overlay"
+    override val proToolCutout = "Cutout"
+    override val proToolFilters = "Filters"
+    override val proToolEffects = "Effects"
+    override val proToolAdjust = "Adjust"
+    override val proToolSticker = "Sticker"
+    override val proToolSfx = "Sound FX"
+    override val proToolPresets = "Presets"
+    override val proToolBlur = "Blur"
+    override val proToolFormat = "Format"
+    override val proToolSplit = "Split"
+    override val proToolVolume = "Volume"
+    override val proToolFadeDuck = "Ducking"
+    override val proToolNoiseClean = "Clean"
+    override val proToolTrackSwitch = "Track"
+    override val proToolCopy = "Copy"
+    override val proToolDelete = "Delete"
+    override val proToolSpeed = "Speed"
+    override val proToolTrim = "Trim"
+    override val proToolTransition = "Trans"
+    override val closeProjectConfirmTitle = "প্রজেক্ট থেকে বের হবেন?"
+    override val closeProjectConfirmBody = "এডিটিং স্ক্রিন বন্ধ করে হোম স্ক্রিনে ফিরে যাবেন? বর্তমান প্রজেক্ট পরিবর্তন মুছে যাবে।"
+    override val closeProjectStayBtn = "এডিটে থাকুন"
+    override val closeProjectLeaveBtn = "হোমে যান"
+    override val pressBackAgainToExit = "অ্যাপ থেকে বের হতে আবার ব্যাক চাপুন"
+    override val doneBtnLabel = "সম্পন্ন"
+}
 
-val EnglishStrings = UiStrings(
-    appTitle = "ClipShift",
-    offlineBadge = "OFFLINE PRO",
-    navStudio = "Studio",
-    navExports = "Exports",
-    modeAuto = "Auto Edit",
-    modeManual = "Manual Pro",
-    heroTitle = "1-Tap Auto Remix or Full Manual Pro Timeline",
-    heroSubtitle = "Pick any video — 2D cartoon cel-shading, multi-cut splits, transitions, layered audio tracks, voiceover mic, logo blur & chroma key work 100% offline.",
-    selectVideoButton = "Select Video",
-    changeVideoButton = "New Project",
-    addClipButton = "+ Add Clip",
-    stepPick = "1. Pick Video",
-    stepAutoEdit = "2. Edit & FX",
-    stepFastRender = "3. BG Render",
-    presetsSectionTitle = "Auto-Edit Presets",
-    presetNewsDocTitle = "News & Documentary Auto",
-    presetNewsDocDesc = "Auto Corner Crop • Noise Clean • Mirror • +4% Pitch • 1.05x",
-    presetAutoRemixTitle = "Auto Remix Pro",
-    presetAutoRemixDesc = "1.08x Zoom • Mirror • Warm Tone • 1.05x Speed • +4% Pitch",
-    presetCartoon2DTitle = "2D Cartoon Studio",
-    presetCartoon2DDesc = "GPU Cel-Shading • Ink Outlines • 1.06x Zoom • +5% Pitch",
-    presetReelsTitle = "Reels / Shorts 9:16",
-    presetReelsDesc = "9:16 Crop • 1.05x Zoom • Vivid Grade • 1.06x Speed",
-    presetTurboTitle = "Turbo Fast 480p",
-    presetTurboDesc = "Fastest HW Encode • 1.06x Zoom • Mirror • +2% Pitch",
-    presetMuteVisualTitle = "Mute & Visual",
-    presetMuteVisualDesc = "Strip Audio • 1.10x Zoom • Mirror • Cool Studio",
-    presetCustomTitle = "Custom Studio",
-    presetCustomDesc = "Tune cartoon shader, trim, speed, pitch & color",
-    previewWithEffects = "Effect Preview",
-    originalPreview = "Original",
-    fineTuneTitle = "Fine-Tune Controls",
-    visualStyleLabel = "Visual Style (GPU Shader)",
-    styleNone = "Normal",
-    styleCartoon2D = "2D Cartoon",
-    styleAnimeCel = "Anime Cel",
-    styleComicInk = "Comic Ink",
-    edgeStrengthLabel = "Cartoon Ink Outline",
-    vignetteLabel = "Studio Vignette",
-    dynamicMotionLabel = "Dynamic Zoom Motion",
-    trimRangeLabel = "Clip Trim (Start - End)",
-    zoomLabel = "Smart Zoom / Crop",
-    mirrorLabel = "Horizontal Mirror",
-    tiltLabel = "Micro Tilt (Degrees)",
-    speedLabel = "Clip Speed",
-    pitchLabel = "Audio Pitch Shift",
-    origAudioVolLabel = "Original Video Volume",
-    aspectLabel = "Frame Aspect",
-    aspectOriginal = "Original",
-    aspectVertical = "9:16",
-    aspectLandscape = "16:9",
-    aspectSquare = "1:1",
-    colorGradeLabel = "Color Grade",
-    gradeNatural = "Natural",
-    gradeWarm = "Warm",
-    gradeVivid = "Vivid",
-    gradeCool = "Cool",
-    gradeCrisp = "Crisp",
-    audioModeLabel = "Main Audio Mode",
-    audioPitchShift = "Pitch + Speed",
-    audioMute = "Mute Audio",
-    audioOriginal = "Keep Pitch",
-    overlayTextLabel = "Creator Badge (Optional)",
-    overlayTextPlaceholder = "e.g. @MyChannel",
-    renderQualityLabel = "Export Format / Resolution",
-    quality480p = "480p (Fastest)",
-    quality720p = "720p HD",
-    quality1080p = "1080p Full HD",
-    startAutoRender = "Auto Edit & Render",
-    startManualRender = "Export & Render Project",
-    renderingTitle = "Background Rendering...",
-    renderingSubtitle = "Keeps rendering even while using other apps",
-    backgroundRenderHint = "Live % shown in status notification",
-    cancelRender = "Cancel",
-    renderSuccessTitle = "Render Complete!",
-    renderTimeLabel = "Render Time",
-    outputSizeLabel = "Output Size",
-    playOutput = "Play Output",
-    saveToGallery = "Save to Gallery",
-    savedToGalleryToast = "Saved to Movies/ClipShift",
-    shareOutput = "Share",
-    renderAnother = "New Render",
-    renderErrorTitle = "Render Failed",
-    retryRender = "Retry",
-    exportsTitle = "Exported Clips",
-    exportsEmptyTitle = "No rendered clips yet",
-    exportsEmptyDesc = "Pick any video in Studio to edit in Auto or Manual Pro mode.",
-    exportsCountSuffix = "clips",
-    deleteConfirmTitle = "Delete exported clip?",
-    deleteConfirmBody = "This removes the rendered MP4 file from local app storage.",
-    deleteAction = "Delete",
-    cancelAction = "Cancel",
-    playerTitle = "Output Player",
-    appliedEditsTitle = "Applied Edits",
-    metadataStrippedNote = "Clean MP4 container • Hardware background export",
-    timelineVideoTrack = "Video Track",
-    timelineOverlayTrack = "Overlay / PiP",
-    timelineAudioTrack1 = "Audio Track 1 (Music)",
-    timelineAudioTrack2 = "Audio Track 2 (Voice/Layer)",
-    splitAtPlayhead = "Split",
-    deleteClipBtn = "Delete",
-    transitionTitle = "Clip Transition",
-    transNone = "None",
-    transFade = "Fade Black",
-    transFlash = "White Flash",
-    transZoom = "Zoom Cut",
-    transWipe = "Slide Wipe",
-    toolCutTrans = "Cut & Trans",
-    toolAudioMic = "Audio & Mic",
-    toolFxCartoon = "Cartoon & FX",
-    toolTextAnim = "Text & Anim",
-    toolBlurChroma = "Blur & Chroma",
-    toolFormat = "Ratio & Save",
-    addAudioTrack1 = "+ Track 1 Audio",
-    addAudioTrack2 = "+ Track 2 (Layered)",
-    recordVoiceBtn = "Record Voice",
-    stopRecordBtn = "Stop & Add Voice",
-    dragAudioHint = "Drag audio blocks horizontally to position side-by-side or layered",
-    switchTrackBtn = "Switch Track",
-    clipVolumeLabel = "Clip Volume",
-    addTextBtn = "Add Text",
-    textInputPlaceholder = "Enter overlay text…",
-    textAnimLabel = "Text Animation",
-    animStatic = "Static",
-    animFade = "Fade In",
-    animPop = "Pop Zoom",
-    animSlide = "Slide Up",
-    watermarkBlurTitle = "Logo / Watermark Blur",
-    blurEnableLabel = "Enable Blur Mask",
-    blurPosXLabel = "Blur Horizontal (X)",
-    blurPosYLabel = "Blur Vertical (Y)",
-    blurSizeLabel = "Blur Box Size",
-    blurStrengthLabel = "Blur Intensity",
-    overlayVideoTitle = "Overlay Video & Chroma Key",
-    pickOverlayVideoBtn = "+ Pick Overlay Video",
-    removeOverlayBtn = "Remove Overlay",
-    overlayScaleLabel = "Overlay Size",
-    chromaKeyLabel = "Chroma Key (Remove Background)",
-    chromaColorGreen = "Green",
-    chromaColorBlue = "Blue",
-    chromaColorBlack = "Black",
-    chromaSimilarityLabel = "Chroma Sensitivity",
-    micPermissionDenied = "Microphone permission is required to record voiceover",
-    speedCurveLabel = "Speed Curve (Slow-Mo Ramp)",
-    curveConstant = "Constant",
-    curveHeroSlow = "Hero Slow-Mo",
-    curveRampIn = "Fast → Slow",
-    curveRampOut = "Slow → Fast",
-    curveBeatPulse = "Beat Pulse",
-    keyframeMotionTitle = "Keyframe Motion (Pan / Zoom)",
-    motionNone = "Static",
-    motionZoomIn = "Zoom In",
-    motionZoomOut = "Zoom Out",
-    motionPanLR = "Pan L → R",
-    motionPanUD = "Pan Up → Dn",
-    motionCustom = "Custom",
-    motionStartZoom = "Start Zoom",
-    motionEndZoom = "End Zoom",
-    audioDuckingLabel = "Auto Audio Ducking (Lower Music on Voice)",
-    audioDuckLevelLabel = "Music Duck Level",
-    noiseReductionLabel = "Noise Reduction (Main Audio)",
-    noiseStrengthLabel = "Noise Filter Strength",
-    clipNoiseCleanLabel = "Clean Clip Noise",
-    toolStickerPng = "Sticker/PNG",
-    stickerSectionTitle = "Custom PNG & Studio Stickers",
-    pickCustomPngBtn = "+ Pick PNG / Logo",
-    builtinStickersLabel = "Quick Studio Stickers",
-    stickerScaleLabel = "Sticker Size",
-    stickerOpacityLabel = "Opacity",
-    stickerDragHint = "Drag the green DRAG box on preview to move the sticker",
-    autoCornerCropLabel = "Auto Corner-Logo Crop",
-    cornerCropMarginLabel = "Corner Crop Margin",
-    autoCornerLogoDetectedToast = "Corner logo detected — Auto Crop enabled!",
-    autoBgRemoveLabel = "Auto Background Remove (Offline)",
-    bgModeNone = "Off",
-    bgModeStudioBlur = "Studio Blur",
-    bgModeDarkStudio = "Dark Studio",
-    bgModeGreenScreen = "Green BG",
-    overlayAutoBgLabel = "Auto Background Remove (PiP Cutout)",
-    sfxSectionTitle = "Sound Effects (SFX & Online)",
-    openOnlineSfxBtn = "+ Online SFX Pack",
-    sfxNewsAlert = "News Alert",
-    sfxWhoosh = "Whoosh",
-    sfxPopClick = "Pop Click",
-    sfxShutter = "Shutter",
-    sfxBassHit = "Bass Hit",
-    sfxRiser = "Riser Swish",
-    onlineGifSectionBtn = "+ Online GIF & Sticker Pack",
-    onlineGifTitle = "Online GIF & Sticker Packs",
-    onlineSfxTitle = "Online Sound Effects Pack",
-    searchOnlineHint = "Search (e.g. news, arrow, whoosh)…",
-    catAll = "All",
-    catNews = "News",
-    catReaction = "Reactions",
-    catArrows = "Pointers",
-    loadingPack = "Loading pack…",
-    emptyOnlineResults = "No matching items found",
-    retryPackLoad = "Retry",
-    assetAddedToast = "Added to timeline",
-    defaultLogoTitle = "Default Channel Logo (Saved)",
-    setDefaultLogoBtn = "Set / Change Logo",
-    applyDefaultLogoBtn = "Apply to Video",
-    clearDefaultLogoBtn = "Clear Logo",
-    autoApplyLogoLabel = "Auto-apply on every new video",
-    cornerTopRight = "Top-Right",
-    cornerTopLeft = "Top-Left",
-    cornerBottomRight = "Bot-Right",
-    cornerBottomLeft = "Bot-Left",
-    defaultLogoSavedToast = "Default channel logo saved!",
-    motionKenBurns = "Ken Burns Doc",
-    motionStartPanX = "Start Pan X",
-    motionEndPanX = "End Pan X",
-    overlayMotionLabel = "Sticker / Logo Keyframe Anim",
-    overlayAnimNone = "Static",
-    overlayAnimPulse = "Pulse",
-    overlayAnimFloat = "Float",
-    overlayAnimSlide = "Slide In",
-    overlayAnimBounce = "Bounce",
-    autoPublishTitle = "Direct Auto-Publish (YouTube & FB Page)",
-    autoPublishSubtitle = "Connect once — every render auto-uploads silently in background with zero loading wait",
-    skipGallerySaveLabel = "Skip Gallery Save (Direct Upload Only)",
-    connectYouTubeBtn = "Connect YouTube",
-    connectFacebookBtn = "Connect FB Page",
-    disconnectBtn = "Disconnect",
-    connectedPrefix = "Connected:",
-    autoUploadYouTubeToggle = "Auto-upload to YouTube",
-    autoUploadFacebookToggle = "Auto-upload to FB Page",
-    youtubePrivacyLabel = "YouTube Privacy",
-    privacyPublic = "Public",
-    privacyUnlisted = "Unlisted",
-    privacyPrivate = "Private",
-    pubTitlePrefixLabel = "Upload Title Prefix (Optional)",
-    pubTitlePrefixPlaceholder = "e.g. Daily News",
-    oauthYouTubeConfigHint = "Set YOUTUBE_OAUTH_CLIENT_ID in the AI Studio Secrets panel to connect YouTube",
-    oauthFacebookConfigHint = "Set FACEBOOK_APP_ID in the AI Studio Secrets panel to connect Facebook Page",
-    pickFbPageTitle = "Select Facebook Page for Uploads",
-    uploadQueuedBadge = "Queued",
-    uploadingBadge = "Uploading",
-    publishedBadge = "Published",
-    uploadFailedBadge = "Failed",
-    directPublishStartedToast = "Direct background upload started",
-    ytConnectedToast = "YouTube channel connected!",
-    fbConnectedToast = "Facebook Page connected!",
-    directAutoUploadQueuedNote = "Gallery save skipped — uploading directly in background",
-    dismissJobsBtn = "Clear",
-    easyModeTitle = "Easy Mode (Zero Setup)",
-    easyModeDesc = "Uses your phone's already logged-in YouTube or Facebook app right after render finishes",
-    quickSendYouTubeLabel = "Auto-Open in YouTube App",
-    quickSendFacebookLabel = "Auto-Open in Facebook / Page",
-    appReadyBadge = "App Ready",
-    appChooserFallbackBadge = "Share Menu",
-    advancedApiSectionLabel = "Advanced: Silent Background API (Optional)"
-)
+object EnglishStrings : UiStrings {
+    override val appTitle = "ClipShift"
+    override val offlineBadge = "OFFLINE PRO"
+    override val navStudio = "Studio"
+    override val navExports = "Exports"
+    override val modeAuto = "Auto Edit"
+    override val modeManual = "Manual Pro"
+    override val heroTitle = "1-Tap Auto Remix or Full Manual Pro Timeline"
+    override val heroSubtitle = "Pick any video — 2D cartoon cel-shading, multi-cut splits, transitions, layered audio tracks, voiceover mic, logo blur & chroma key work 100% offline."
+    override val selectVideoButton = "Select Video"
+    override val changeVideoButton = "New Project"
+    override val addClipButton = "+ Add Clip"
+    override val stepPick = "1. Pick Video"
+    override val stepAutoEdit = "2. Edit & FX"
+    override val stepFastRender = "3. BG Render"
+    override val presetsSectionTitle = "Auto-Edit Presets"
+    override val presetNewsDocTitle = "News & Documentary Auto"
+    override val presetNewsDocDesc = "Auto Corner Crop • Noise Clean • Mirror • +4% Pitch • 1.05x"
+    override val presetAutoRemixTitle = "Auto Remix Pro"
+    override val presetAutoRemixDesc = "1.08x Zoom • Mirror • Warm Tone • 1.05x Speed • +4% Pitch"
+    override val presetCartoon2DTitle = "2D Cartoon Studio"
+    override val presetCartoon2DDesc = "GPU Cel-Shading • Ink Outlines • 1.06x Zoom • +5% Pitch"
+    override val presetReelsTitle = "Reels / Shorts 9:16"
+    override val presetReelsDesc = "9:16 Crop • 1.05x Zoom • Vivid Grade • 1.06x Speed"
+    override val presetTurboTitle = "Turbo Fast 480p"
+    override val presetTurboDesc = "Fastest HW Encode • 1.06x Zoom • Mirror • +2% Pitch"
+    override val presetMuteVisualTitle = "Mute & Visual"
+    override val presetMuteVisualDesc = "Strip Audio • 1.10x Zoom • Mirror • Cool Studio"
+    override val presetCustomTitle = "Custom Studio"
+    override val presetCustomDesc = "Tune cartoon shader, trim, speed, pitch & color"
+    override val previewWithEffects = "Effect Preview"
+    override val originalPreview = "Original"
+    override val fineTuneTitle = "Fine-Tune Controls"
+    override val visualStyleLabel = "Visual Style (GPU Shader)"
+    override val styleNone = "Normal"
+    override val styleCartoon2D = "2D Cartoon"
+    override val styleAnimeCel = "Anime Cel"
+    override val styleComicInk = "Comic Ink"
+    override val edgeStrengthLabel = "Cartoon Ink Outline"
+    override val vignetteLabel = "Studio Vignette"
+    override val dynamicMotionLabel = "Dynamic Zoom Motion"
+    override val trimRangeLabel = "Clip Trim (Start - End)"
+    override val zoomLabel = "Smart Zoom / Crop"
+    override val mirrorLabel = "Horizontal Mirror"
+    override val tiltLabel = "Micro Tilt (Degrees)"
+    override val speedLabel = "Clip Speed"
+    override val pitchLabel = "Audio Pitch Shift"
+    override val origAudioVolLabel = "Original Video Volume"
+    override val aspectLabel = "Frame Aspect"
+    override val aspectOriginal = "Original"
+    override val aspectVertical = "9:16"
+    override val aspectLandscape = "16:9"
+    override val aspectSquare = "1:1"
+    override val colorGradeLabel = "Color Grade"
+    override val gradeNatural = "Natural"
+    override val gradeWarm = "Warm"
+    override val gradeVivid = "Vivid"
+    override val gradeCool = "Cool"
+    override val gradeCrisp = "Crisp"
+    override val audioModeLabel = "Main Audio Mode"
+    override val audioPitchShift = "Pitch + Speed"
+    override val audioMute = "Mute Audio"
+    override val audioOriginal = "Keep Pitch"
+    override val overlayTextLabel = "Creator Badge (Optional)"
+    override val overlayTextPlaceholder = "e.g. @MyChannel"
+    override val renderQualityLabel = "Export Format / Resolution"
+    override val quality480p = "480p (Fastest)"
+    override val quality720p = "720p HD"
+    override val quality1080p = "1080p Full HD"
+    override val startAutoRender = "Auto Edit & Render"
+    override val startManualRender = "Export & Render Project"
+    override val renderingTitle = "Background Rendering..."
+    override val renderingSubtitle = "Keeps rendering even while using other apps"
+    override val backgroundRenderHint = "Live % shown in status notification"
+    override val cancelRender = "Cancel"
+    override val renderSuccessTitle = "Render Complete!"
+    override val renderTimeLabel = "Render Time"
+    override val outputSizeLabel = "Output Size"
+    override val playOutput = "Play Output"
+    override val saveToGallery = "Save to Gallery"
+    override val savedToGalleryToast = "Saved to Movies/ClipShift"
+    override val shareOutput = "Share"
+    override val renderAnother = "New Render"
+    override val renderErrorTitle = "Render Failed"
+    override val retryRender = "Retry"
+    override val exportsTitle = "Exported Clips"
+    override val exportsEmptyTitle = "No rendered clips yet"
+    override val exportsEmptyDesc = "Pick any video in Studio to edit in Auto or Manual Pro mode."
+    override val exportsCountSuffix = "clips"
+    override val deleteConfirmTitle = "Delete exported clip?"
+    override val deleteConfirmBody = "This removes the rendered MP4 file from local app storage."
+    override val deleteAction = "Delete"
+    override val cancelAction = "Cancel"
+    override val playerTitle = "Output Player"
+    override val appliedEditsTitle = "Applied Edits"
+    override val metadataStrippedNote = "Clean MP4 container • Hardware background export"
+    override val timelineVideoTrack = "Video Track"
+    override val timelineOverlayTrack = "Overlay / PiP"
+    override val timelineAudioTrack1 = "Audio Track 1 (Music)"
+    override val timelineAudioTrack2 = "Audio Track 2 (Voice/Layer)"
+    override val splitAtPlayhead = "Split"
+    override val deleteClipBtn = "Delete"
+    override val transitionTitle = "Clip Transition"
+    override val transNone = "None"
+    override val transFade = "Fade Black"
+    override val transFlash = "White Flash"
+    override val transZoom = "Zoom Cut"
+    override val transWipe = "Slide Wipe"
+    override val toolCutTrans = "Cut & Trans"
+    override val toolAudioMic = "Audio & Mic"
+    override val toolFxCartoon = "Cartoon & FX"
+    override val toolTextAnim = "Text & Anim"
+    override val toolBlurChroma = "Blur & Chroma"
+    override val toolFormat = "Ratio & Save"
+    override val addAudioTrack1 = "+ Track 1 Audio"
+    override val addAudioTrack2 = "+ Track 2 (Layered)"
+    override val recordVoiceBtn = "Record Voice"
+    override val stopRecordBtn = "Stop & Add Voice"
+    override val dragAudioHint = "Drag audio blocks horizontally to position side-by-side or layered"
+    override val switchTrackBtn = "Switch Track"
+    override val clipVolumeLabel = "Clip Volume"
+    override val addTextBtn = "Add Text"
+    override val textInputPlaceholder = "Enter overlay text…"
+    override val textAnimLabel = "Text Animation"
+    override val animStatic = "Static"
+    override val animFade = "Fade In"
+    override val animPop = "Pop Zoom"
+    override val animSlide = "Slide Up"
+    override val watermarkBlurTitle = "Logo / Watermark Blur"
+    override val blurEnableLabel = "Enable Blur Mask"
+    override val blurPosXLabel = "Blur Horizontal (X)"
+    override val blurPosYLabel = "Blur Vertical (Y)"
+    override val blurSizeLabel = "Blur Box Size"
+    override val blurStrengthLabel = "Blur Intensity"
+    override val overlayVideoTitle = "Overlay Video & Chroma Key"
+    override val pickOverlayVideoBtn = "+ Pick Overlay Video"
+    override val removeOverlayBtn = "Remove Overlay"
+    override val overlayScaleLabel = "Overlay Size"
+    override val chromaKeyLabel = "Chroma Key (Remove Background)"
+    override val chromaColorGreen = "Green"
+    override val chromaColorBlue = "Blue"
+    override val chromaColorBlack = "Black"
+    override val chromaSimilarityLabel = "Chroma Sensitivity"
+    override val micPermissionDenied = "Microphone permission is required to record voiceover"
+    override val speedCurveLabel = "Speed Curve (Slow-Mo Ramp)"
+    override val curveConstant = "Constant"
+    override val curveHeroSlow = "Hero Slow-Mo"
+    override val curveRampIn = "Fast → Slow"
+    override val curveRampOut = "Slow → Fast"
+    override val curveBeatPulse = "Beat Pulse"
+    override val keyframeMotionTitle = "Keyframe Motion (Pan / Zoom)"
+    override val motionNone = "Static"
+    override val motionZoomIn = "Zoom In"
+    override val motionZoomOut = "Zoom Out"
+    override val motionPanLR = "Pan L → R"
+    override val motionPanUD = "Pan Up → Dn"
+    override val motionCustom = "Custom"
+    override val motionStartZoom = "Start Zoom"
+    override val motionEndZoom = "End Zoom"
+    override val audioDuckingLabel = "Auto Audio Ducking (Lower Music on Voice)"
+    override val audioDuckLevelLabel = "Music Duck Level"
+    override val noiseReductionLabel = "Noise Reduction (Main Audio)"
+    override val noiseStrengthLabel = "Noise Filter Strength"
+    override val clipNoiseCleanLabel = "Clean Clip Noise"
+    override val toolStickerPng = "Sticker/PNG"
+    override val stickerSectionTitle = "Custom PNG & Studio Stickers"
+    override val pickCustomPngBtn = "+ Pick PNG / Logo"
+    override val builtinStickersLabel = "Quick Studio Stickers"
+    override val stickerScaleLabel = "Sticker Size"
+    override val stickerOpacityLabel = "Opacity"
+    override val stickerDragHint = "Drag the green DRAG box on preview to move the sticker"
+    override val autoCornerCropLabel = "Auto Corner-Logo Crop"
+    override val cornerCropMarginLabel = "Corner Crop Margin"
+    override val autoCornerLogoDetectedToast = "Corner logo detected — Auto Crop enabled!"
+    override val autoBgRemoveLabel = "Auto Background Remove (Offline)"
+    override val bgModeNone = "Off"
+    override val bgModeStudioBlur = "Studio Blur"
+    override val bgModeDarkStudio = "Dark Studio"
+    override val bgModeGreenScreen = "Green BG"
+    override val overlayAutoBgLabel = "Auto Background Remove (PiP Cutout)"
+    override val sfxSectionTitle = "Sound Effects (SFX & Online)"
+    override val openOnlineSfxBtn = "+ Online SFX Pack"
+    override val sfxNewsAlert = "News Alert"
+    override val sfxWhoosh = "Whoosh"
+    override val sfxPopClick = "Pop Click"
+    override val sfxShutter = "Shutter"
+    override val sfxBassHit = "Bass Hit"
+    override val sfxRiser = "Riser Swish"
+    override val onlineGifSectionBtn = "+ Online GIF & Sticker Pack"
+    override val onlineGifTitle = "Online GIF & Sticker Packs"
+    override val onlineSfxTitle = "Online Sound Effects Pack"
+    override val searchOnlineHint = "Search (e.g. news, arrow, whoosh)…"
+    override val catAll = "All"
+    override val catNews = "News"
+    override val catReaction = "Reactions"
+    override val catArrows = "Pointers"
+    override val loadingPack = "Loading pack…"
+    override val emptyOnlineResults = "No matching items found"
+    override val retryPackLoad = "Retry"
+    override val assetAddedToast = "Added to timeline"
+    override val defaultLogoTitle = "Default Channel Logo (Saved)"
+    override val setDefaultLogoBtn = "Set / Change Logo"
+    override val applyDefaultLogoBtn = "Apply to Video"
+    override val clearDefaultLogoBtn = "Clear Logo"
+    override val autoApplyLogoLabel = "Auto-apply on every new video"
+    override val cornerTopRight = "Top-Right"
+    override val cornerTopLeft = "Top-Left"
+    override val cornerBottomRight = "Bot-Right"
+    override val cornerBottomLeft = "Bot-Left"
+    override val defaultLogoSavedToast = "Default channel logo saved!"
+    override val motionKenBurns = "Ken Burns Doc"
+    override val motionStartPanX = "Start Pan X"
+    override val motionEndPanX = "End Pan X"
+    override val overlayMotionLabel = "Sticker / Logo Keyframe Anim"
+    override val overlayAnimNone = "Static"
+    override val overlayAnimPulse = "Pulse"
+    override val overlayAnimFloat = "Float"
+    override val overlayAnimSlide = "Slide In"
+    override val overlayAnimBounce = "Bounce"
+    override val newProjectDropdown = "New project"
+    override val nextButton = "Next"
+    override val toggleEffectPreview = "Effect Preview"
+    override val proToolAudio = "Audio"
+    override val proToolText = "Text"
+    override val proToolVoice = "Voice"
+    override val proToolOverlay = "Overlay"
+    override val proToolCutout = "Cutout"
+    override val proToolFilters = "Filters"
+    override val proToolEffects = "Effects"
+    override val proToolAdjust = "Adjust"
+    override val proToolSticker = "Sticker"
+    override val proToolSfx = "Sound FX"
+    override val proToolPresets = "Presets"
+    override val proToolBlur = "Blur"
+    override val proToolFormat = "Format"
+    override val proToolSplit = "Split"
+    override val proToolVolume = "Volume"
+    override val proToolFadeDuck = "Ducking"
+    override val proToolNoiseClean = "Clean"
+    override val proToolTrackSwitch = "Track"
+    override val proToolCopy = "Copy"
+    override val proToolDelete = "Delete"
+    override val proToolSpeed = "Speed"
+    override val proToolTrim = "Trim"
+    override val proToolTransition = "Trans"
+    override val closeProjectConfirmTitle = "Close current project?"
+    override val closeProjectConfirmBody = "Return to the Studio Home screen? Unexported timeline edits in this project will be cleared."
+    override val closeProjectStayBtn = "Keep Editing"
+    override val closeProjectLeaveBtn = "Back to Home"
+    override val pressBackAgainToExit = "Press back again to exit"
+    override val doneBtnLabel = "Done"
+}
 
 fun stringsFor(language: AppLanguage): UiStrings =
     when (language) {
