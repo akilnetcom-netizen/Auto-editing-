@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +60,7 @@ import com.example.data.model.ProjectState
 import com.example.data.model.SpeedCurvePreset
 import com.example.data.model.WatermarkBlurConfig
 import com.example.engine.CompositionBuilder
+import com.example.engine.LivePreviewOverrides
 import com.example.engine.VideoEffectsBuilder
 import com.example.ui.theme.ElectricMint
 import com.example.ui.theme.SelectionYellow
@@ -67,6 +69,91 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.math.roundToInt
+
+private data class OverlayStructuralKey(
+    val uri: android.net.Uri,
+    val trimStartMs: Long,
+    val trimEndMs: Long,
+    val timelineStartMs: Long,
+    val speedFactor: Float,
+    val volume: Float,
+    val muted: Boolean,
+    val hasAudio: Boolean,
+    val duckBackgroundAudio: Boolean,
+    val duckingLevel: Float
+)
+
+private data class PreviewStructuralKey(
+    val mode: EditorMode,
+    val videoClips: List<com.example.data.model.TimelineVideoClip>,
+    val audioClips: List<com.example.data.model.TimelineAudioClip>,
+    val overlay: OverlayStructuralKey?,
+    val textOverlays: List<com.example.data.model.TextOverlayItem>,
+    val stickerOverlays: List<com.example.data.model.StickerOverlayItem>,
+    val keyframeMotion: com.example.data.model.KeyframeMotionConfig,
+    val aspectRatio: com.example.data.model.AspectRatioOption,
+    val autoCornerCrop: Boolean,
+    val cornerCropPercent: Float,
+    val zoomScale: Float,
+    val tiltDegrees: Float,
+    val mirrorHorizontal: Boolean,
+    val dynamicZoomPulse: Boolean,
+    val autoBgRemoveMode: com.example.data.model.AutoBgRemoveMode,
+    val audioMode: AudioTransformMode,
+    val pitchFactor: Float,
+    val noiseReductionEnabled: Boolean,
+    val noiseReductionStrength: Float,
+    val originalAudioVolume: Float,
+    val audioDuckingEnabled: Boolean,
+    val audioDuckingLevel: Float,
+    val trimStartRatio: Float,
+    val trimEndRatio: Float,
+    val overlayText: String
+)
+
+private fun ProjectState.toStructuralKey(): PreviewStructuralKey {
+    val cfg = editConfig
+    return PreviewStructuralKey(
+        mode = mode,
+        videoClips = videoClips,
+        audioClips = audioClips,
+        overlay = overlayVideo?.let {
+            OverlayStructuralKey(
+                uri = it.uri,
+                trimStartMs = it.trimStartMs,
+                trimEndMs = it.trimEndMs,
+                timelineStartMs = it.timelineStartMs,
+                speedFactor = it.speedFactor,
+                volume = it.volume,
+                muted = it.muted,
+                hasAudio = it.hasAudio,
+                duckBackgroundAudio = it.duckBackgroundAudio,
+                duckingLevel = it.duckingLevel
+            )
+        },
+        textOverlays = textOverlays,
+        stickerOverlays = stickerOverlays,
+        keyframeMotion = keyframeMotion,
+        aspectRatio = cfg.aspectRatio,
+        autoCornerCrop = cfg.autoCornerCrop,
+        cornerCropPercent = cfg.cornerCropPercent,
+        zoomScale = cfg.zoomScale,
+        tiltDegrees = cfg.tiltDegrees,
+        mirrorHorizontal = cfg.mirrorHorizontal,
+        dynamicZoomPulse = cfg.dynamicZoomPulse,
+        autoBgRemoveMode = cfg.autoBgRemoveMode,
+        audioMode = cfg.audioMode,
+        pitchFactor = cfg.pitchFactor,
+        noiseReductionEnabled = cfg.noiseReductionEnabled,
+        noiseReductionStrength = cfg.noiseReductionStrength,
+        originalAudioVolume = cfg.originalAudioVolume,
+        audioDuckingEnabled = cfg.audioDuckingEnabled,
+        audioDuckingLevel = cfg.audioDuckingLevel,
+        trimStartRatio = cfg.trimStartRatio,
+        trimEndRatio = cfg.trimEndRatio,
+        overlayText = cfg.overlayText
+    )
+}
 
 @OptIn(UnstableApi::class, ExperimentalApi::class)
 @Composable
@@ -84,6 +171,7 @@ fun CompositionPreviewPlayer(
     showOverlayGuide: Boolean = false,
     onDragOverlayBox: (Float, Float) -> Unit = { _, _ -> },
     onScaleOverlayBox: (Float) -> Unit = { _ -> },
+    currentPlayheadMs: Long = 0L,
     isPlaying: Boolean = true,
     onTogglePlayPause: (() -> Unit)? = null,
     showSelectionFrame: Boolean = false,
@@ -92,6 +180,16 @@ fun CompositionPreviewPlayer(
 ) {
     val context = LocalContext.current
     val latestOnPos by rememberUpdatedState(onPositionChanged)
+    val latestPlayheadMs by rememberUpdatedState(currentPlayheadMs)
+    val latestProject by rememberUpdatedState(project)
+
+    // Immediately push visual-only GL params (filters, blur box, overlay position/scale/opacity/cutout/flip)
+    // without recreating the media player or interrupting playback.
+    SideEffect {
+        LivePreviewOverrides.syncFromProject(project)
+    }
+
+    val structuralKey = remember(project) { project.toStructuralKey() }
 
     var previewFallbackRaw by remember(project.videoClips.map { it.uri }, applyEffects) {
         mutableStateOf(false)
@@ -115,16 +213,16 @@ fun CompositionPreviewPlayer(
         else -> "exo_single"
     }
 
-    // Debounce composition builds so dragging sliders never spams CompositionPlayer / GL context
-    LaunchedEffect(project, applyEffects, isRendering, previewFallbackRaw) {
-        if (isRendering || project.videoClips.isEmpty()) {
+    // Debounce structural composition builds ONLY when timeline/audio/structural items change
+    LaunchedEffect(structuralKey, applyEffects, isRendering, previewFallbackRaw) {
+        if (isRendering || latestProject.videoClips.isEmpty()) {
             pendingComposition = null
             return@LaunchedEffect
         }
         if (needsCompositionPlayer) {
-            delay(320L)
+            delay(260L)
             try {
-                val built = CompositionBuilder.buildComposition(context, project, forExport = false)
+                val built = CompositionBuilder.buildComposition(context, latestProject, forExport = false)
                 pendingComposition = built
                 compRevision++
             } catch (ce: CancellationException) {
@@ -174,19 +272,23 @@ fun CompositionPreviewPlayer(
         }
     }
 
-    // Configure ExoPlayer for original preview or single-clip effect preview (debounced when effects are active)
-    LaunchedEffect(player, project, applyEffects, previewFallbackRaw, isRendering) {
+    // Configure ExoPlayer ONLY on structural changes (never on filter or overlay drag changes)
+    LaunchedEffect(player, structuralKey, applyEffects, previewFallbackRaw, isRendering) {
         val exo = player as? ExoPlayer ?: return@LaunchedEffect
-        if (isRendering || project.videoClips.isEmpty()) return@LaunchedEffect
+        val snap = latestProject
+        if (isRendering || snap.videoClips.isEmpty()) return@LaunchedEffect
 
         if (!applyEffects || previewFallbackRaw) {
             try {
                 exo.stop()
                 exo.setVideoEffects(emptyList())
-                exo.setMediaItems(project.videoClips.map { MediaItem.fromUri(it.uri) })
+                exo.setMediaItems(snap.videoClips.map { MediaItem.fromUri(it.uri) })
                 exo.setPlaybackSpeed(1f)
                 exo.volume = 1f
                 exo.prepare()
+                if (latestPlayheadMs > 120L) {
+                    exo.seekTo(latestPlayheadMs)
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Throwable) {
@@ -196,14 +298,15 @@ fun CompositionPreviewPlayer(
         }
 
         if (!needsCompositionPlayer) {
-            delay(220L)
+            delay(180L)
             try {
-                val clip = project.videoClips.first()
-                val config = project.editConfig
+                val latestSnap = latestProject
+                val clip = latestSnap.videoClips.first()
+                val config = latestSnap.editConfig
                 val safeSourceDurMs = clip.sourceDurationMs.coerceAtLeast(300L)
 
                 val mediaItemBuilder = MediaItem.Builder().setUri(clip.uri)
-                if (project.mode == EditorMode.AUTO &&
+                if (latestSnap.mode == EditorMode.AUTO &&
                     (config.trimStartRatio > 0.01f || config.trimEndRatio < 0.99f)
                 ) {
                     val startMs = (safeSourceDurMs * config.trimStartRatio.coerceIn(0f, 0.95f)).toLong()
@@ -228,18 +331,18 @@ fun CompositionPreviewPlayer(
 
                 val effects = VideoEffectsBuilder.buildGlobalVideoEffects(
                     config = config,
-                    watermarkBlur = project.watermarkBlur,
-                    overlayVideo = project.overlayVideo,
-                    textOverlays = project.textOverlays,
-                    stickerOverlays = project.stickerOverlays,
-                    keyframeMotion = project.keyframeMotion,
-                    totalDurationMs = project.totalVideoDurationMs,
+                    watermarkBlur = latestSnap.watermarkBlur,
+                    overlayVideo = latestSnap.overlayVideo,
+                    textOverlays = latestSnap.textOverlays,
+                    stickerOverlays = latestSnap.stickerOverlays,
+                    keyframeMotion = latestSnap.keyframeMotion,
+                    totalDurationMs = latestSnap.totalVideoDurationMs,
                     context = context,
                     includeResolutionCap = false,
                     forPreview = true
                 )
 
-                val speed = if (project.mode == EditorMode.AUTO) {
+                val speed = if (latestSnap.mode == EditorMode.AUTO) {
                     config.speedFactor.coerceIn(0.5f, 2.0f)
                 } else {
                     clip.speedFactor.coerceIn(0.5f, 2.0f)
@@ -256,6 +359,10 @@ fun CompositionPreviewPlayer(
                     config.originalAudioVolume.coerceIn(0f, 1f)
                 }
                 exo.prepare()
+                val restoreMs = latestPlayheadMs.coerceIn(0L, latestSnap.totalVideoDurationMs.coerceAtLeast(0L))
+                if (restoreMs > 120L) {
+                    exo.seekTo(restoreMs)
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Throwable) {
@@ -264,13 +371,17 @@ fun CompositionPreviewPlayer(
         }
     }
 
-    // Prepare fresh CompositionPlayer once per debounced revision
+    // Prepare fresh CompositionPlayer once per debounced revision AND restore current playhead
     LaunchedEffect(player) {
         val compPlayer = player as? CompositionPlayer ?: return@LaunchedEffect
         val comp = pendingComposition ?: return@LaunchedEffect
         try {
             compPlayer.setComposition(comp)
             compPlayer.prepare()
+            val restoreMs = latestPlayheadMs.coerceIn(0L, latestProject.totalVideoDurationMs.coerceAtLeast(0L))
+            if (restoreMs > 120L) {
+                compPlayer.seekTo(restoreMs)
+            }
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Throwable) {
@@ -278,9 +389,41 @@ fun CompositionPreviewPlayer(
         }
     }
 
+    // Smooth lightweight single-frame refresh when PAUSED and live GL visual parameters change
+    val liveVisualSignature = remember(project) {
+        listOf(
+            project.editConfig.colorGrade,
+            project.editConfig.visualStyle,
+            project.editConfig.edgeStrength,
+            project.editConfig.vignetteStrength,
+            project.watermarkBlur,
+            project.overlayVideo?.anchorX,
+            project.overlayVideo?.anchorY,
+            project.overlayVideo?.scale,
+            project.overlayVideo?.opacity,
+            project.overlayVideo?.mirrorHorizontal,
+            project.overlayVideo?.autoBgRemove,
+            project.overlayVideo?.chromaKeyEnabled,
+            project.overlayVideo?.chromaKeyColor,
+            project.overlayVideo?.chromaSimilarity,
+            project.overlayVideo?.chromaSmoothness
+        )
+    }
+    LaunchedEffect(player, isPlaying, liveVisualSignature) {
+        val active = player ?: return@LaunchedEffect
+        if (!isPlaying && applyEffects && !isRendering) {
+            delay(75L)
+            runCatching {
+                val pos = active.currentPosition.coerceAtLeast(0L)
+                active.seekTo(pos)
+            }
+        }
+    }
+
     LaunchedEffect(player, seekSignalMs) {
         val target = seekSignalMs ?: return@LaunchedEffect
         val active = player ?: return@LaunchedEffect
+        delay(35L)
         runCatching { active.seekTo(target) }
         onSeekConsumed()
     }

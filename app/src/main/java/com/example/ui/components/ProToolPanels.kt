@@ -4,6 +4,7 @@ import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -53,11 +55,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.local.RenderedClipEntity
 import com.example.data.model.AspectRatioOption
 import com.example.data.model.AudioTransformMode
@@ -638,25 +642,17 @@ fun ProToolPanelOverlay(
                 }
 
                 ProToolPanel.FILTERS_GRADE -> {
-                    ManualChipRow(
-                        title = strings.colorGradeLabel,
-                        items = ColorGradePreset.entries,
-                        selected = project.editConfig.colorGrade,
-                        labelFor = { g ->
-                            when (g) {
-                                ColorGradePreset.NATURAL -> strings.gradeNatural
-                                ColorGradePreset.WARM_CINEMA -> strings.gradeWarm
-                                ColorGradePreset.VIVID_POP -> strings.gradeVivid
-                                ColorGradePreset.COOL_STUDIO -> strings.gradeCool
-                                ColorGradePreset.CRISP_HIGH -> strings.gradeCrisp
-                            }
-                        },
-                        onSelect = { g -> onUpdateConfig { it.copy(colorGrade = g) } }
-                    )
-                    PresetCarousel(
+                    SimpleFilterStrip(
                         strings = strings,
-                        selectedPreset = project.editConfig.preset,
-                        onSelectPreset = onSelectPreset
+                        selectedGrade = project.editConfig.colorGrade,
+                        onSelectGrade = { g -> onUpdateConfig { it.copy(colorGrade = g) } }
+                    )
+                    ManualSliderRow(
+                        label = strings.vignetteLabel,
+                        valueText = "${(project.editConfig.vignetteStrength * 100).toInt()}%",
+                        value = project.editConfig.vignetteStrength,
+                        range = 0f..1f,
+                        onChange = { v -> onUpdateConfig { it.copy(vignetteStrength = v) } }
                     )
                 }
 
@@ -1329,3 +1325,86 @@ private fun OverlayCutoutAndChromaControls(
         )
     }
 }
+
+@Composable
+private fun SimpleFilterStrip(
+    strings: UiStrings,
+    selectedGrade: ColorGradePreset,
+    onSelectGrade: (ColorGradePreset) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        ColorGradePreset.entries.forEach { grade ->
+            val selected = grade == selectedGrade
+            val label = when (grade) {
+                ColorGradePreset.NATURAL -> strings.gradeNatural
+                ColorGradePreset.WARM_CINEMA -> strings.gradeWarm
+                ColorGradePreset.VIVID_POP -> strings.gradeVivid
+                ColorGradePreset.COOL_STUDIO -> strings.gradeCool
+                ColorGradePreset.CRISP_HIGH -> strings.gradeCrisp
+            }
+            val swatchColors = when (grade) {
+                ColorGradePreset.NATURAL -> listOf(Color(0xFF475569), Color(0xFF1E293B))
+                ColorGradePreset.WARM_CINEMA -> listOf(Color(0xFFF59E0B), Color(0xFF9A3412))
+                ColorGradePreset.VIVID_POP -> listOf(Color(0xFFEC4899), Color(0xFF10B981))
+                ColorGradePreset.COOL_STUDIO -> listOf(Color(0xFF38BDF8), Color(0xFF1E3A8A))
+                ColorGradePreset.CRISP_HIGH -> listOf(Color(0xFFE2E8F0), Color(0xFF334155))
+            }
+            Column(
+                modifier = Modifier
+                    .width(72.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (selected) StudioSurfaceHighlight else Color.Transparent)
+                    .border(
+                        width = if (selected) 1.5.dp else 1.dp,
+                        color = if (selected) SelectionYellow else StudioOutline.copy(alpha = 0.5f),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    .clickable { onSelectGrade(grade) }
+                    .padding(6.dp)
+                    .testTag("filter_swatch_${grade.id}"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Brush.linearGradient(swatchColors)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (selected) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(SelectionYellow),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = label,
+                                tint = Color.Black,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = label,
+                    fontSize = 11.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (selected) SelectionYellow else Color.White.copy(alpha = 0.88f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+

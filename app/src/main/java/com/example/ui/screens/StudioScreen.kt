@@ -362,6 +362,7 @@ fun StudioScreen(
                         showOverlayGuide = showOverlayGuide,
                         onDragOverlayBox = onDragOverlayBox,
                         onScaleOverlayBox = onScaleOverlayBox,
+                        currentPlayheadMs = playheadMs,
                         isPlaying = isPlaying,
                         onTogglePlayPause = { isPlaying = !isPlaying },
                         showSelectionFrame = selectionFocus == TimelineSelectionFocus.VIDEO,

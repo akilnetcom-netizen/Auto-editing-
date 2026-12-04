@@ -111,10 +111,22 @@ class PipVideoGlEffect(
         internal fun computeTargetSourceUs(
             presentationTimeUs: Long,
             overlay: OverlayVideoConfig
+        ): Long = computeTargetSourceUs(
+            presentationTimeUs = presentationTimeUs,
+            overlayStartMs = overlay.timelineStartMs,
+            trimStartMs = overlay.trimStartMs,
+            speedFactor = overlay.speedFactor
+        )
+
+        internal fun computeTargetSourceUs(
+            presentationTimeUs: Long,
+            overlayStartMs: Long,
+            trimStartMs: Long,
+            speedFactor: Float
         ): Long {
-            val overlayStartUs = overlay.timelineStartMs.coerceAtLeast(0L) * 1000L
-            val trimStartUs = overlay.trimStartMs.coerceAtLeast(0L) * 1000L
-            val speed = overlay.speedFactor.coerceIn(0.5f, 2.0f)
+            val overlayStartUs = overlayStartMs.coerceAtLeast(0L) * 1000L
+            val trimStartUs = trimStartMs.coerceAtLeast(0L) * 1000L
+            val speed = speedFactor.coerceIn(0.5f, 2.0f)
             val elapsedUs = (presentationTimeUs - overlayStartUs).coerceAtLeast(0L)
             return trimStartUs + (elapsedUs * speed).toLong()
         }
@@ -201,14 +213,13 @@ private class PipVideoShaderProgram(
     )
     private val codecBufferInfo = MediaCodec.BufferInfo()
 
+    private val totalMainDurationMsSafe = totalMainDurationMs
     private val trimStartUs = overlay.trimStartMs.coerceAtLeast(0L) * 1000L
-    private val overlayStartUs = overlay.timelineStartMs.coerceAtLeast(0L) * 1000L
     private val overlayWindowDurUs: Long = run {
         val effDurMs = overlay.effectiveDurationMs.coerceAtLeast(300L)
         val availMainMs = (totalMainDurationMs - overlay.timelineStartMs).coerceAtLeast(effDurMs)
         effDurMs.coerceAtMost(availMainMs).coerceAtLeast(300L) * 1000L
     }
-    private val overlayEndUs = overlayStartUs + overlayWindowDurUs
 
     init {
         try {
@@ -470,16 +481,50 @@ private class PipVideoShaderProgram(
             GLES20.glGetIntegerv(GLES20.GL_FRAMEBUFFER_BINDING, prevFbo, 0)
             GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, prevViewport, 0)
 
+            val activeStartMs = if (forPreview) LivePreviewOverrides.ovTimelineStartMs else overlay.timelineStartMs
+            val activeScale = if (forPreview) LivePreviewOverrides.ovScale else overlay.scale
+            val activeAnchorX = if (forPreview) LivePreviewOverrides.ovAnchorX else overlay.anchorX
+            val activeAnchorY = if (forPreview) LivePreviewOverrides.ovAnchorY else overlay.anchorY
+            val activeOpacity = if (forPreview) LivePreviewOverrides.ovOpacity else overlay.opacity
+            val activeMirror = if (forPreview) LivePreviewOverrides.ovMirrorHorizontal else overlay.mirrorHorizontal
+            val activeAutoBg = if (forPreview) LivePreviewOverrides.ovAutoBgRemove else overlay.autoBgRemove
+            val activeChroma = if (forPreview) LivePreviewOverrides.ovChromaEnabled else overlay.chromaKeyEnabled
+            val activeChromaColor = if (forPreview) LivePreviewOverrides.ovChromaColor else overlay.chromaKeyColor
+            val activeChromaSim = if (forPreview) LivePreviewOverrides.ovChromaSim else overlay.chromaSimilarity
+            val activeChromaSmooth = if (forPreview) LivePreviewOverrides.ovChromaSmooth else overlay.chromaSmoothness
+
+            keyColorArray[0] = activeChromaColor.r
+            keyColorArray[1] = activeChromaColor.g
+            keyColorArray[2] = activeChromaColor.b
+
+            val activeStartUs = activeStartMs.coerceAtLeast(0L) * 1000L
+            val activeWinDurUs = if (totalMainDurationMsSafe > 0L) {
+                val effDurMs = overlay.effectiveDurationMs.coerceAtLeast(300L)
+                val availMainMs = (totalMainDurationMsSafe - activeStartMs).coerceAtLeast(300L)
+                effDurMs.coerceAtMost(availMainMs).coerceAtLeast(300L) * 1000L
+            } else {
+                overlayWindowDurUs
+            }
+            val activeEndUs = activeStartUs + activeWinDurUs
+
             val inOverlayWindow = decoderReady && !decoderFailed &&
-                presentationTimeUs in overlayStartUs..overlayEndUs
+                presentationTimeUs in activeStartUs..activeEndUs
 
             if (inOverlayWindow) {
-                val targetSourceUs = PipVideoGlEffect.computeTargetSourceUs(presentationTimeUs, overlay)
+                if (activeAutoBg && segmenter == null) {
+                    runCatching { initAutoBgMaskResources() }
+                }
+                val targetSourceUs = PipVideoGlEffect.computeTargetSourceUs(
+                    presentationTimeUs = presentationTimeUs,
+                    overlayStartMs = activeStartMs,
+                    trimStartMs = overlay.trimStartMs,
+                    speedFactor = overlay.speedFactor
+                )
                 val updatedNewFrame = advanceDecoderTo(targetSourceUs)
                 if (updatedNewFrame) {
                     blitOesTo2D()
                 }
-                if (hasDecodedFrame && overlay.autoBgRemove) {
+                if (hasDecodedFrame && activeAutoBg) {
                     val sampleInterval = if (forPreview) 3 else 2
                     if (maskFrameCounter % sampleInterval == 0 || !hasValidMask) {
                         updateSegmentationMask()
@@ -490,6 +535,8 @@ private class PipVideoShaderProgram(
 
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, prevFbo[0])
             GLES20.glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3])
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+            GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
 
             val showOverlay = inOverlayWindow && hasDecodedFrame
             val pipRect = PipVideoGlEffect.computePipUvRect(
@@ -497,9 +544,9 @@ private class PipVideoShaderProgram(
                 mainHeight = outHeight,
                 ovDisplayWidth = ovDisplayWidth,
                 ovDisplayHeight = ovDisplayHeight,
-                scale = overlay.scale,
-                anchorX = overlay.anchorX,
-                anchorY = overlay.anchorY
+                scale = activeScale,
+                anchorX = activeAnchorX,
+                anchorY = activeAnchorY
             )
             val useMaskTex = if (maskTexId != 0) maskTexId else ov2dTexId
 
@@ -509,13 +556,13 @@ private class PipVideoShaderProgram(
             compProg.setSamplerTexIdUniform("uMaskTex", if (useMaskTex != 0) useMaskTex else inputTexId, 2)
             compProg.setFloatUniform("uHasOverlay", if (showOverlay) 1f else 0f)
             compProg.setFloatsUniform("uOvRect", pipRect)
-            compProg.setFloatUniform("uOpacity", overlay.opacity.coerceIn(0.05f, 1.0f))
-            compProg.setFloatUniform("uMirrorHorizontal", if (overlay.mirrorHorizontal) 1f else 0f)
-            compProg.setFloatUniform("uAutoBgEnabled", if (overlay.autoBgRemove && hasValidMask) 1f else 0f)
-            compProg.setFloatUniform("uChromaEnabled", if (overlay.chromaKeyEnabled) 1f else 0f)
+            compProg.setFloatUniform("uOpacity", activeOpacity.coerceIn(0.05f, 1.0f))
+            compProg.setFloatUniform("uMirrorHorizontal", if (activeMirror) 1f else 0f)
+            compProg.setFloatUniform("uAutoBgEnabled", if (activeAutoBg && hasValidMask) 1f else 0f)
+            compProg.setFloatUniform("uChromaEnabled", if (activeChroma) 1f else 0f)
             compProg.setFloatsUniform("uKeyColor", keyColorArray)
-            compProg.setFloatUniform("uChromaSim", overlay.chromaSimilarity.coerceIn(0.05f, 0.85f))
-            compProg.setFloatUniform("uChromaSmooth", overlay.chromaSmoothness.coerceIn(0.02f, 0.40f))
+            compProg.setFloatUniform("uChromaSim", activeChromaSim.coerceIn(0.05f, 0.85f))
+            compProg.setFloatUniform("uChromaSmooth", activeChromaSmooth.coerceIn(0.02f, 0.40f))
             compProg.bindAttributesAndUniforms()
 
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
@@ -531,8 +578,10 @@ private class PipVideoShaderProgram(
         var decodedNewTexture = false
 
         runCatching {
-            // Backward seek or player loop reset
-            if (currentFramePtsUs >= 0L && targetUs < currentFramePtsUs - 200_000L) {
+            // Backward seek OR large forward scrub/cold jump -> seek MediaExtractor to nearest sync frame
+            val needsSeek = (!hasDecodedFrame && targetUs > trimStartUs + 300_000L) ||
+                (currentFramePtsUs >= 0L && (targetUs < currentFramePtsUs - 200_000L || targetUs > currentFramePtsUs + 650_000L))
+            if (needsSeek) {
                 mc.flush()
                 ext.seekTo(targetUs.coerceAtLeast(0L), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
                 inputEos = false
@@ -545,13 +594,20 @@ private class PipVideoShaderProgram(
             }
 
             val info = codecBufferInfo
-            val maxSteps = if (forPreview) 16 else 48
+            // Give hardware decoder sufficient steps on first frame / seek warmup so paused scrubs never draw blank
+            val isWarmingUp = !hasDecodedFrame
+            val maxSteps = when {
+                isWarmingUp -> 96
+                forPreview -> 24
+                else -> 48
+            }
+            val outputTimeoutUs = if (isWarmingUp) 2_500L else 1_000L
             var steps = 0
             while (!outputEos && currentFramePtsUs < targetUs && steps < maxSteps) {
                 steps++
 
                 if (!inputEos) {
-                    val inIdx = mc.dequeueInputBuffer(500L)
+                    val inIdx = mc.dequeueInputBuffer(if (isWarmingUp) 1_000L else 500L)
                     if (inIdx >= 0) {
                         val buf = mc.getInputBuffer(inIdx)
                         val sampleSize = if (buf != null) ext.readSampleData(buf, 0) else -1
@@ -566,14 +622,16 @@ private class PipVideoShaderProgram(
                     }
                 }
 
-                val outIdx = mc.dequeueOutputBuffer(info, 1_000L)
+                val outIdx = mc.dequeueOutputBuffer(info, outputTimeoutUs)
                 when {
                     outIdx >= 0 -> {
                         if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
                             outputEos = true
                         }
                         val pts = info.presentationTimeUs
-                        val catchingUpFast = pts < targetUs - 35_000L && !outputEos && steps < maxSteps - 1
+                        val closeEnoughForFirstFrame = isWarmingUp && (pts >= targetUs - 120_000L || outputEos || steps >= maxSteps - 4)
+                        val catchingUpFast = !closeEnoughForFirstFrame &&
+                            pts < targetUs - 35_000L && !outputEos && steps < maxSteps - 1
                         if (info.size > 0 && !catchingUpFast) {
                             synchronized(frameSyncLock) { frameAvailable = false }
                             mc.releaseOutputBuffer(outIdx, true)
@@ -625,6 +683,11 @@ private class PipVideoShaderProgram(
         if (oesProgramId == 0 || ov2dFboId == 0 || oesTexId == 0) return
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, ov2dFboId)
         GLES20.glViewport(0, 0, ov2dWidth, ov2dHeight)
+        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
 
         GLES20.glUseProgram(oesProgramId)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)

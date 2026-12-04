@@ -15,12 +15,9 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.effect.Contrast
-import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
-import androidx.media3.effect.RgbAdjustment
 import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.effect.StaticOverlaySettings
 import androidx.media3.effect.TextOverlay
@@ -127,40 +124,6 @@ object VideoEffectsBuilder {
             )
         }
 
-        // Color Grading
-        when (config.colorGrade) {
-            ColorGradePreset.NATURAL -> Unit
-            ColorGradePreset.WARM_CINEMA -> {
-                videoEffects.add(
-                    RgbAdjustment.Builder()
-                        .setRedScale(1.06f)
-                        .setGreenScale(1.01f)
-                        .setBlueScale(0.93f)
-                        .build()
-                )
-                videoEffects.add(Contrast(0.10f))
-                videoEffects.add(HslAdjustment.Builder().adjustSaturation(8f).build())
-            }
-            ColorGradePreset.VIVID_POP -> {
-                videoEffects.add(Contrast(0.18f))
-                videoEffects.add(HslAdjustment.Builder().adjustSaturation(22f).adjustLightness(3f).build())
-            }
-            ColorGradePreset.COOL_STUDIO -> {
-                videoEffects.add(
-                    RgbAdjustment.Builder()
-                        .setRedScale(0.94f)
-                        .setGreenScale(1.01f)
-                        .setBlueScale(1.08f)
-                        .build()
-                )
-                videoEffects.add(Contrast(0.12f))
-            }
-            ColorGradePreset.CRISP_HIGH -> {
-                videoEffects.add(Contrast(0.20f))
-                videoEffects.add(HslAdjustment.Builder().adjustSaturation(6f).build())
-            }
-        }
-
         // Offline ML Kit Auto Background Remove (Studio Blur / Dark Studio / Green Screen)
         if (config.autoBgRemoveMode != AutoBgRemoveMode.NONE) {
             videoEffects.add(
@@ -171,8 +134,11 @@ object VideoEffectsBuilder {
             )
         }
 
-        // GPU 2D Cartoon / Anime Cel / Comic Ink + Region Watermark Blur + Vignette
-        if (config.visualStyle != VisualStylePreset.NONE ||
+        // Single-pass GPU Color Grade + 2D Cartoon / Anime Cel / Comic Ink + Region Blur + Vignette
+        // Kept attached during preview so filter switches & slider drags apply in 0ms without player teardown.
+        if (forPreview ||
+            config.colorGrade != ColorGradePreset.NATURAL ||
+            config.visualStyle != VisualStylePreset.NONE ||
             config.vignetteStrength > 0.01f ||
             watermarkBlur.enabled
         ) {
@@ -181,7 +147,9 @@ object VideoEffectsBuilder {
                     style = config.visualStyle,
                     edgeStrength = config.edgeStrength,
                     vignetteStrength = config.vignetteStrength,
-                    watermarkBlur = watermarkBlur
+                    watermarkBlur = watermarkBlur,
+                    colorGrade = config.colorGrade,
+                    forPreview = forPreview
                 )
             )
         }

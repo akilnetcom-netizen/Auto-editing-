@@ -143,4 +143,56 @@ class ExampleRobolectricTest {
     val mutedMainDucks = CompositionBuilder.collectDuckIntervalsForMainAudio(mutedProject)
     assertEquals(listOf(9_000L to 13_000L), mutedMainDucks)
   }
+
+  @Test
+  fun `live preview overrides sync color grade and overlay transform cleanly`() {
+    val overlay = OverlayVideoConfig(
+      uri = Uri.parse("file:///tmp/pip.mp4"),
+      displayName = "pip.mp4",
+      sourceDurationMs = 5_000L,
+      anchorX = -0.35f,
+      anchorY = 0.42f,
+      scale = 0.48f,
+      opacity = 0.85f,
+      mirrorHorizontal = true
+    )
+    val project = ProjectState(
+      overlayVideo = overlay,
+      editConfig = AutoEditConfig.forPreset(AutoEditPreset.NEWS_DOC)
+        .copy(colorGrade = com.example.data.model.ColorGradePreset.VIVID_POP)
+    )
+    com.example.engine.LivePreviewOverrides.syncFromProject(project)
+    assertEquals(com.example.data.model.ColorGradePreset.VIVID_POP, com.example.engine.LivePreviewOverrides.colorGrade)
+    assertEquals(-0.35f, com.example.engine.LivePreviewOverrides.ovAnchorX, 0.001f)
+    assertEquals(0.42f, com.example.engine.LivePreviewOverrides.ovAnchorY, 0.001f)
+    assertEquals(0.48f, com.example.engine.LivePreviewOverrides.ovScale, 0.001f)
+    assertTrue(com.example.engine.LivePreviewOverrides.ovMirrorHorizontal)
+
+    val previewEffect = com.example.engine.StylizedGlEffect(
+      style = com.example.data.model.VisualStylePreset.NONE,
+      edgeStrength = 0f,
+      vignetteStrength = 0f,
+      colorGrade = com.example.data.model.ColorGradePreset.NATURAL,
+      forPreview = true
+    )
+    assertTrue(!previewEffect.isNoOp(1080, 1920))
+
+    val exportNaturalEffect = com.example.engine.StylizedGlEffect(
+      style = com.example.data.model.VisualStylePreset.NONE,
+      edgeStrength = 0f,
+      vignetteStrength = 0f,
+      colorGrade = com.example.data.model.ColorGradePreset.NATURAL,
+      forPreview = false
+    )
+    assertTrue(exportNaturalEffect.isNoOp(1080, 1920))
+
+    val exportGradedEffect = com.example.engine.StylizedGlEffect(
+      style = com.example.data.model.VisualStylePreset.NONE,
+      edgeStrength = 0f,
+      vignetteStrength = 0f,
+      colorGrade = com.example.data.model.ColorGradePreset.WARM_CINEMA,
+      forPreview = false
+    )
+    assertTrue(!exportGradedEffect.isNoOp(1080, 1920))
+  }
 }

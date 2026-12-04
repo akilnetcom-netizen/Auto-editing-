@@ -11,6 +11,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BaseGlShaderProgram
 import androidx.media3.effect.GlEffect
 import androidx.media3.effect.GlShaderProgram
+import com.example.data.model.ColorGradePreset
 import com.example.data.model.VisualStylePreset
 import com.example.data.model.WatermarkBlurConfig
 
@@ -19,11 +20,15 @@ class StylizedGlEffect(
     private val style: VisualStylePreset,
     private val edgeStrength: Float,
     private val vignetteStrength: Float,
-    private val watermarkBlur: WatermarkBlurConfig = WatermarkBlurConfig()
+    private val watermarkBlur: WatermarkBlurConfig = WatermarkBlurConfig(),
+    private val colorGrade: ColorGradePreset = ColorGradePreset.NATURAL,
+    private val forPreview: Boolean = false
 ) : GlEffect {
 
     override fun isNoOp(inputWidth: Int, inputHeight: Int): Boolean {
+        if (forPreview) return false
         return style == VisualStylePreset.NONE &&
+            colorGrade == ColorGradePreset.NATURAL &&
             vignetteStrength <= 0.01f &&
             !watermarkBlur.enabled
     }
@@ -35,7 +40,9 @@ class StylizedGlEffect(
             style = style,
             edgeStrength = edgeStrength,
             vignetteStrength = vignetteStrength,
-            watermarkBlur = watermarkBlur
+            watermarkBlur = watermarkBlur,
+            colorGrade = colorGrade,
+            forPreview = forPreview
         )
     }
 }
@@ -46,12 +53,16 @@ private class StylizedShaderProgram(
     private val style: VisualStylePreset,
     private val edgeStrength: Float,
     private val vignetteStrength: Float,
-    private val watermarkBlur: WatermarkBlurConfig
+    private val watermarkBlur: WatermarkBlurConfig,
+    private val colorGrade: ColorGradePreset,
+    private val forPreview: Boolean
 ) : BaseGlShaderProgram(useHdr, /* texturePoolCapacity= */ 1) {
 
     private var glProgram: GlProgram? = null
     private var inputWidth = 1
     private var inputHeight = 1
+    private val texelSizeArray = FloatArray(2)
+    private val blurRectArray = FloatArray(4)
 
     init {
         try {
@@ -77,33 +88,49 @@ private class StylizedShaderProgram(
     override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
         val program = glProgram ?: return
         try {
-            program.use()
-            program.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
-            program.setFloatsUniform(
-                "uTexelSize",
-                floatArrayOf(1.0f / inputWidth.toFloat(), 1.0f / inputHeight.toFloat())
-            )
-            val modeValue = when (style) {
+            val activeGrade = if (forPreview) LivePreviewOverrides.colorGrade else colorGrade
+            val activeStyle = if (forPreview) LivePreviewOverrides.visualStyle else style
+            val activeEdge = if (forPreview) LivePreviewOverrides.edgeStrength else edgeStrength
+            val activeVignette = if (forPreview) LivePreviewOverrides.vignetteStrength else vignetteStrength
+            val activeBlurEnabled = if (forPreview) LivePreviewOverrides.blurEnabled else watermarkBlur.enabled
+            val activeBlurX = if (forPreview) LivePreviewOverrides.blurCenterX else watermarkBlur.centerX
+            val activeBlurY = if (forPreview) LivePreviewOverrides.blurCenterY else watermarkBlur.centerY
+            val activeBlurW = if (forPreview) LivePreviewOverrides.blurBoxWidth else watermarkBlur.boxWidth
+            val activeBlurH = if (forPreview) LivePreviewOverrides.blurBoxHeight else watermarkBlur.boxHeight
+            val activeBlurR = if (forPreview) LivePreviewOverrides.blurRadius else watermarkBlur.blurRadius
+
+            texelSizeArray[0] = 1.0f / inputWidth.toFloat()
+            texelSizeArray[1] = 1.0f / inputHeight.toFloat()
+
+            blurRectArray[0] = activeBlurX.coerceIn(0f, 1f)
+            blurRectArray[1] = (1.0f - activeBlurY).coerceIn(0f, 1f)
+            blurRectArray[2] = (activeBlurW * 0.5f).coerceIn(0.02f, 0.45f)
+            blurRectArray[3] = (activeBlurH * 0.5f).coerceIn(0.02f, 0.45f)
+
+            val gradeValue = when (activeGrade) {
+                ColorGradePreset.NATURAL -> 0f
+                ColorGradePreset.WARM_CINEMA -> 1f
+                ColorGradePreset.VIVID_POP -> 2f
+                ColorGradePreset.COOL_STUDIO -> 3f
+                ColorGradePreset.CRISP_HIGH -> 4f
+            }
+            val modeValue = when (activeStyle) {
                 VisualStylePreset.NONE -> 0f
                 VisualStylePreset.CARTOON_2D -> 1f
                 VisualStylePreset.ANIME_CEL -> 2f
                 VisualStylePreset.COMIC_INK -> 3f
             }
+
+            program.use()
+            program.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
+            program.setFloatsUniform("uTexelSize", texelSizeArray)
+            program.setFloatUniform("uColorGradeMode", gradeValue)
             program.setFloatUniform("uStyleMode", modeValue)
-            program.setFloatUniform("uEdgeStrength", edgeStrength.coerceIn(0f, 1.5f))
-            program.setFloatUniform("uVignette", vignetteStrength.coerceIn(0f, 1f))
-            program.setFloatUniform("uBlurEnabled", if (watermarkBlur.enabled) 1f else 0f)
-            // Note: OpenGL texture V=0 is bottom, UI Y=0 is top -> flip Y via (1.0 - centerY)
-            program.setFloatsUniform(
-                "uBlurRect",
-                floatArrayOf(
-                    watermarkBlur.centerX.coerceIn(0f, 1f),
-                    (1.0f - watermarkBlur.centerY).coerceIn(0f, 1f),
-                    (watermarkBlur.boxWidth * 0.5f).coerceIn(0.02f, 0.45f),
-                    (watermarkBlur.boxHeight * 0.5f).coerceIn(0.02f, 0.45f)
-                )
-            )
-            program.setFloatUniform("uBlurRadius", watermarkBlur.blurRadius.coerceIn(0.1f, 1.5f))
+            program.setFloatUniform("uEdgeStrength", activeEdge.coerceIn(0f, 1.5f))
+            program.setFloatUniform("uVignette", activeVignette.coerceIn(0f, 1f))
+            program.setFloatUniform("uBlurEnabled", if (activeBlurEnabled) 1f else 0f)
+            program.setFloatsUniform("uBlurRect", blurRectArray)
+            program.setFloatUniform("uBlurRadius", activeBlurR.coerceIn(0.1f, 1.5f))
             program.bindAttributesAndUniforms()
 
             GLES20.glClearColor(0f, 0f, 0f, 1f)
@@ -139,6 +166,7 @@ private class StylizedShaderProgram(
             precision mediump float;
             uniform sampler2D uTexSampler;
             uniform vec2 uTexelSize;
+            uniform float uColorGradeMode;
             uniform float uStyleMode;
             uniform float uEdgeStrength;
             uniform float uVignette;
@@ -154,6 +182,30 @@ private class StylizedShaderProgram(
             vec3 boostSaturation(vec3 c, float sat) {
                 float g = luma(c);
                 return clamp(mix(vec3(g), c, sat), 0.0, 1.0);
+            }
+
+            vec3 applyColorGrade(vec3 c, float grade) {
+                if (grade < 0.5) {
+                    return c;
+                } else if (grade < 1.5) {
+                    // Warm Cinema
+                    vec3 warm = c * vec3(1.06, 1.01, 0.93);
+                    warm = (warm - 0.5) * 1.10 + 0.5;
+                    return boostSaturation(clamp(warm, 0.0, 1.0), 1.08);
+                } else if (grade < 2.5) {
+                    // Vivid Pop
+                    vec3 vivid = (c - 0.5) * 1.18 + 0.52;
+                    return boostSaturation(clamp(vivid, 0.0, 1.0), 1.24);
+                } else if (grade < 3.5) {
+                    // Cool Studio
+                    vec3 cool = c * vec3(0.94, 1.01, 1.08);
+                    cool = (cool - 0.5) * 1.12 + 0.5;
+                    return clamp(cool, 0.0, 1.0);
+                } else {
+                    // Crisp High
+                    vec3 crisp = (c - 0.5) * 1.20 + 0.5;
+                    return boostSaturation(clamp(crisp, 0.0, 1.0), 1.06);
+                }
             }
 
             vec3 sampleRegionBlur(vec2 uv, float radiusScale) {
@@ -174,7 +226,7 @@ private class StylizedShaderProgram(
             void main() {
                 vec2 uv = vTexSamplingCoord;
                 vec4 center = texture2D(uTexSampler, uv);
-                vec3 rgb = center.rgb;
+                vec3 rgb = applyColorGrade(center.rgb, uColorGradeMode);
 
                 if (uStyleMode > 0.5) {
                     vec2 dx = vec2(uTexelSize.x * 1.5, 0.0);
@@ -185,10 +237,10 @@ private class StylizedShaderProgram(
                     vec3 s2 = texture2D(uTexSampler, uv - dy).rgb;
                     vec3 s3 = texture2D(uTexSampler, uv + dy).rgb;
 
-                    float w0 = exp(-dot(s0 - rgb, s0 - rgb) * 28.0);
-                    float w1 = exp(-dot(s1 - rgb, s1 - rgb) * 28.0);
-                    float w2 = exp(-dot(s2 - rgb, s2 - rgb) * 28.0);
-                    float w3 = exp(-dot(s3 - rgb, s3 - rgb) * 28.0);
+                    float w0 = exp(-dot(s0 - center.rgb, s0 - center.rgb) * 28.0);
+                    float w1 = exp(-dot(s1 - center.rgb, s1 - center.rgb) * 28.0);
+                    float w2 = exp(-dot(s2 - center.rgb, s2 - center.rgb) * 28.0);
+                    float w3 = exp(-dot(s3 - center.rgb, s3 - center.rgb) * 28.0);
                     vec3 smoothCol = (rgb + s0 * w0 + s1 * w1 + s2 * w2 + s3 * w3) / (1.0 + w0 + w1 + w2 + w3);
 
                     vec2 t = uTexelSize * 1.25;
